@@ -1,0 +1,198 @@
+package com.water.widget.flutter
+
+import android.content.Intent
+import com.water.widget.AccountStore
+import com.water.widget.PendingRechargeOrders
+import com.water.widget.AccountsActivity
+import com.water.widget.AppThemeMode
+import com.water.widget.BuildConfig
+import com.water.widget.ConfigActivity
+import com.water.widget.ThemeSettings
+import com.water.widget.WalletActivity
+import com.water.widget.WaterControlState
+import com.water.widget.builtin.builtinPlugins
+import com.water.widget.builtin.migrateBuiltinFavorites
+import com.water.widget.plugin.PluginImportResult
+import com.water.widget.plugin.PluginRegistry
+import com.water.widget.plugin.PluginResult
+import com.water.widget.ui.description
+import com.water.widget.ui.DashboardSection
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+
+/** Visual shell. The bridge only opens existing business screens; it never executes their actions. */
+class ShelfPreviewActivity : FlutterActivity() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val registry by lazy { PluginRegistry(applicationContext) }
+    private val prefs by lazy { getSharedPreferences("waterwidget_archive_ui", MODE_PRIVATE) }
+    private var channel: MethodChannel? = null
+    private var watch: Job? = null
+    private var importReply: MethodChannel.Result? = null
+
+    override fun getInitialRoute() = "/"
+
+    override fun configureFlutterEngine(engine: FlutterEngine) {
+        super.configureFlutterEngine(engine)
+        channel = MethodChannel(engine.dartExecutor.binaryMessenger, "waterwidget/archive").also {
+            it.setMethodCallHandler(::handle)
+        }
+        scope.launch {
+            WaterControlState.state.collect { channel?.invokeMethod("water", it != null) }
+        }
+    }
+
+    private fun handle(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "bootstrap" -> {
+                val saved = runCatching { JSONArray(prefs.getString("favorites", "[]")) }.getOrElse { JSONArray() }
+                val original = List(saved.length()) { saved.optString(it) }
+                val favorites = migrateBuiltinFavorites(original)
+                if (favorites != original) {
+                    prefs.edit().putString("favorites", JSONArray(favorites).toString()).apply()
+                }
+                val account = AccountStore.getCurrent(this)
+                val pending = PendingRechargeOrders.read(this, account?.phone.orEmpty()) != null
+                result.success(mapOf(
+                    "books" to builtinPlugins().mapIndexed { index, plugin ->
+                        mapOf("id" to plugin.id, "title" to plugin.title.removeSuffix("（内置）"),
+                            "publisher" to (if (plugin.id == "builtin.water") "慧生活798" else "校园服务"),
+                            "status" to "已内置", "code" to "WW-0000${index + 1}",
+                            "features" to plugin.cards.map { mapOf("id" to it.id, "title" to it.title, "description" to it.body) })
+                    },
+                    "favorites" to favorites, "pendingRecharge" to pending,
+                    "theme" to ThemeSettings.mode(this).storageValue, "reduced" to prefs.getBoolean("reduced", false),
+                    "water" to (WaterControlState.state.value != null), "version" to BuildConfig.VERSION_NAME
+                ))
+            }
+            "catalog" -> async(result) {
+                registry.listedPlugins().map { plugin ->
+                    val label = withContext(Dispatchers.IO) {
+                        runCatching {
+                            packageManager.getApplicationLabel(packageManager.getApplicationInfo(plugin.packageName, 0)).toString()
+                        }.getOrDefault(plugin.packageName)
+                    }
+                    mapOf("id" to plugin.packageName, "title" to label, "publisher" to plugin.packageName,
+                        "status" to when { !plugin.installed -> "待安装"; plugin.enabled -> "已启用"; else -> "已停用" },
+                        "enabled" to (plugin.enabled && plugin.installed), "code" to "EXT")
+                }
+            }
+            "favorites" -> {
+                val ids = migrateBuiltinFavorites(call.argument<List<String>>("ids").orEmpty())
+                prefs.edit().putString("favorites", JSONArray(ids).toString()).apply()
+                result.success(null)
+            }
+            "theme" -> {
+                val mode = AppThemeMode.fromStorage(call.argument("value"))
+                ThemeSettings.setMode(this, mode)
+                result.success(null)
+            }
+            "motion" -> {
+                prefs.edit().putBoolean("reduced", call.argument<Boolean>("value") == true).apply()
+                result.success(null)
+            }
+            "enable" -> async(result) {
+                val id = call.argument<String>("id") ?: error("缺少插件标识")
+                require(registry.installedPlugins().any { it.packageName == id }) { "请先安装插件" }
+                registry.setEnabled(id, call.argument<Boolean>("value") == true)
+                null
+            }
+            "watch" -> {
+                watch?.cancel()
+                val id = call.argument<String>("id")
+                if (id != null) watch = scope.launch {
+                    try {
+                        registry.observeEnabledCards(CompletableDeferred(Unit), packageName = id).collect { update ->
+                            val payload = when (val cards = update.result) {
+                                is PluginResult.Success -> mapOf("features" to cards.cards.map {
+                                    mapOf("id" to it.id, "title" to it.title, "description" to it.body)
+                                })
+                                is PluginResult.Failure -> mapOf("error" to cards.reason.description())
+                            }
+                            channel?.invokeMethod("cards", payload + ("id" to id))
+                        }
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { channel?.invokeMethod("cards", mapOf("id" to id, "error" to "无法读取插件内容")) }
+                }
+                result.success(null)
+            }
+            "open" -> {
+                val id = call.argument<String>("id")
+                val screen = when (id) {
+                    "water.start" -> section(DashboardSection.WATER)
+                    "water.devices" -> section(DashboardSection.DEVICES)
+                    "water.tasks" -> section(DashboardSection.TASKS)
+                    "water.wallet" -> Intent(this, WalletActivity::class.java)
+                    "door.open", "door.battery", "door.binding" -> section(DashboardSection.DOOR)
+                    "door.history" -> section(DashboardSection.HISTORY)
+                    "water.account", "account" -> Intent(this, AccountsActivity::class.java)
+                    else -> null
+                }
+                if (screen == null) result.error("destination", "当前版本没有此入口", null)
+                else {
+                    try { startActivity(screen); result.success(null) }
+                    catch (_: android.content.ActivityNotFoundException) { result.error("destination", "此页面暂不可用", null) }
+                }
+            }
+            "import" -> {
+                if (importReply != null) { result.error("busy", "正在导入插件", null); return }
+                importReply = result
+                try {
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/vnd.android.package-archive"
+                    }, 7613)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    importReply = null
+                    result.error("picker", "设备没有可用的文件选择器", null)
+                }
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun section(page: DashboardSection) =
+        Intent(this, ConfigActivity::class.java).putExtra("archive.section", page.name)
+
+    private fun async(reply: MethodChannel.Result, block: suspend () -> Any?) {
+        scope.launch {
+            try { reply.success(block()) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { reply.error("archive", e.localizedMessage ?: "操作失败", null) }
+        }
+    }
+
+    @Deprecated("Activity result forwarded by FlutterActivity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 7613) return
+        val reply = importReply ?: return
+        importReply = null
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) { reply.success(null); return }
+        async(reply) {
+            when (val r = registry.importPlugin(this, uri)) {
+                is PluginImportResult.Accepted -> "已登记插件，请通过系统安装后启用"
+                is PluginImportResult.Rejected -> throw IllegalArgumentException(r.reason)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        channel?.setMethodCallHandler(null)
+        channel = null
+        scope.cancel()
+        super.onDestroy()
+    }
+}

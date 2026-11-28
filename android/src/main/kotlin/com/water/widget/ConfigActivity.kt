@@ -1,0 +1,661 @@
+package com.water.widget
+
+import android.Manifest
+import android.appwidget.AppWidgetManager
+import android.bluetooth.BluetoothAdapter
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.water.widget.ui.DashboardScreen
+import com.water.widget.ui.DashboardSection
+import com.water.widget.ui.DashboardViewModel
+import com.water.widget.ble.DormDoorViewModel
+import com.water.widget.ui.WaterTheme
+import com.water.widget.ui.UsageHistoryStore
+import com.water.widget.ui.WaterBillUiStateFactory
+import kotlinx.coroutines.launch
+
+/**
+ * Compose 版主页入口。
+ * 继续复用原有账户、设备、Widget 与磁贴逻辑，只替换主界面的呈现层。
+ */
+class ConfigActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_OPEN_WATER_RECOVERY = "com.water.widget.EXTRA_OPEN_WATER_RECOVERY"
+
+        /** 首页门锁开关自身的轻量偏好，与饮水账号、门锁绑定完全隔离。 */
+        private const val BLE_PREFS = "dorm_door_prompt"
+        private const val KEY_BLE_PERMISSION_ASKED = "ble_permission_asked"
+        private const val KEY_BLE_REQUEST_IN_FLIGHT = "ble_request_in_flight"
+    }
+
+    private val viewModel: DashboardViewModel by viewModels()
+    private val archiveSection: DashboardSection?
+        get() = intent.getStringExtra("archive.section")?.let { value ->
+            DashboardSection.entries.firstOrNull { it.name == value }
+        }
+
+    /** 宿舍特供版：首页门锁开关。内置绑定，不依赖任何账号登录。 */
+    private val dormDoorViewModel: DormDoorViewModel by viewModels {
+        DormDoorViewModel.factory(application)
+    }
+    private var bleRequestInFlight = false
+    private val blePermissions = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        bleRequestInFlight = false
+        dormDoorViewModel.refresh()
+        if (missingDoorPermissions().isNotEmpty()) toast("未授予「附近的设备」权限")
+    }
+    private val enableBluetooth = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { dormDoorViewModel.refresh() }
+    private val ui = Handler(Looper.getMainLooper())
+    private var scoreGeneration = 0
+    private var historyGeneration = 0
+    private var hasLoadedHistory = false
+    private var deviceSyncGeneration = 0
+    private var destroyed = false
+    private var launcherForwarded = false
+    private var notificationRequestInFlight = false
+    private val requestNotifications = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notificationRequestInFlight = false
+        if (!granted) {
+            toast("未开启通知权限，功能仍会运行，但通知栏不会显示进度")
+        }
+    }
+    private val addDevice = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) {
+            viewModel.reloadAccounts()
+            updateWidgets()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        bleRequestInFlight = savedInstanceState?.getBoolean(KEY_BLE_REQUEST_IN_FLIGHT) == true
+        val section = archiveSection
+        if (BuildConfig.ARCHIVE_UI && section == null &&
+            !intent.getBooleanExtra(EXTRA_OPEN_WATER_RECOVERY, false) &&
+            (intent.action == Intent.ACTION_MAIN || intent.action == null)) {
+            launcherForwarded = true
+            // A second launcher tap should resume the existing checkout or login page.
+            if (isTaskRoot || intent.action != Intent.ACTION_MAIN) {
+                startActivity(Intent().setClassName(this, "com.water.widget.flutter.ShelfPreviewActivity"))
+            }
+            finish()
+            return
+        }
+        UI.applySystemBarAppearance(this, ThemeSettings.isDark(this))
+        AppNotifications.ensureChannels(this)
+        setContent {
+            WaterTheme(mode = ThemeSettings.mode(this)) {
+                val state by viewModel.uiState.collectAsStateWithLifecycle()
+                val dormDoorState by dormDoorViewModel.state.collectAsStateWithLifecycle()
+                DashboardScreen(
+                    archiveSection = section,
+                    onArchiveBack = ::finish,
+                    state = state,
+                    onStopDevice = viewModel::stopDevice,
+                    onLogin = { startActivity(Intent(this, LoginActivity::class.java)) },
+                    onAccounts = { startActivity(Intent(this, AccountsActivity::class.java)) },
+                    themeMode = ThemeSettings.mode(this),
+                    onThemeModeChange = { mode ->
+                        ThemeSettings.setMode(this, mode)
+                        UI.applySystemBarAppearance(this, ThemeSettings.isDark(this))
+                        recreate()
+                    },
+                    onRunTasks = { runWithNotificationPermission(::runTasksInHome) },
+                    onScores = { startActivity(Intent(this, ScoreActivity::class.java)) },
+                    onWallet = { startActivity(Intent(this, WalletActivity::class.java)) },
+                    // 「宿舍门禁」是唯一入口：手机号 + 短信验证码 → 自动获取门锁。
+                    onOfficialLogin = {
+                        startActivity(com.water.widget.campus.OfficialLoginActivity.intent(this))
+                    },
+                    doorBindingSubtitle = dormDoorState.bindingSummary,
+                    dormDoor = dormDoorState,
+                    onDormDoorUnlock = {
+                        if (missingDoorPermissions().isEmpty()) dormDoorViewModel.requestUnlock()
+                        else requestDoorPermissions()
+                    },
+                    onDormDoorPermission = { requestDoorPermissions() },
+                    onDormDoorEnableBluetooth = ::requestEnableBluetooth,
+                    onDormDoorManage = {
+                        startActivity(com.water.widget.campus.OfficialLoginActivity.intent(this))
+                    },
+                    onSelectAccount = { phone -> switchAccount(phone) },
+                    onFetchDevices = { fetchDevices(showFeedback = true, showProgress = true) },
+                    onRefreshHome = ::refreshHome,
+                    onAddDevice = { openAddDevice() },
+                    onEditDevice = { deviceId, alias, note -> editDevice(deviceId, alias, note) },
+                    onRemoveDevice = { deviceId -> removeDevice(deviceId) },
+                    onSelectDevice = { deviceId -> selectControlCenterDevice(deviceId) },
+                    onOpenDeviceDetail = { deviceId ->
+                        startActivity(DeviceDetailActivity.intent(this, deviceId))
+                    },
+                    onTogglePin = { deviceId -> toggleDevicePin(deviceId) },
+                    onStartDevice = { deviceId ->
+                        runWithNotificationPermission { startDevice(deviceId) }
+                    }
+                )
+            }
+        }
+        observeTaskCompletion()
+        observeWaterSettlement()
+        consumeRecoveryIntent(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(KEY_BLE_REQUEST_IN_FLIGHT, bleRequestInFlight)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeRecoveryIntent(intent)
+    }
+
+    private fun consumeRecoveryIntent(intent: Intent) {
+        val openedForRecovery = intent.getBooleanExtra(EXTRA_OPEN_WATER_RECOVERY, false)
+        if (openedForRecovery) {
+            intent.removeExtra(EXTRA_OPEN_WATER_RECOVERY)
+            ui.post { toast("控制中心出水失败，请检查用水登录信息、设备与签约状态") }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (isFinishing) return
+        TaskForegroundService.clearIdleProgressNotification(this)
+        dormDoorViewModel.refresh()
+        if (archiveSection == DashboardSection.DOOR) requestDoorPermissions(automatic = true)
+        val accountChanged = viewModel.reloadAccounts()
+        if (accountChanged || !hasLoadedHistory) refreshRecentWaterBills()
+        refreshCurrentScore()
+        updateWidgets()
+        fetchDevices(showFeedback = false)
+    }
+
+    override fun onDestroy() {
+        destroyed = true
+        scoreGeneration++
+        historyGeneration++
+        if (!launcherForwarded) invalidateDeviceSync()
+        ui.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
+
+    /** 页面只发送启动请求，真正的任务生命周期由 TaskForegroundService 持有。 */
+    private fun runTasksInHome(): Boolean =
+        when (TaskForegroundService.start(this)) {
+            TaskForegroundService.StartResult.STARTED -> true
+            TaskForegroundService.StartResult.ALREADY_RUNNING -> {
+                toast("积分任务正在运行，请勿重复启动")
+                true
+            }
+            TaskForegroundService.StartResult.RISK_NOT_CONFIRMED -> {
+                toast("请先进入积分任务页，阅读风险提示并确认")
+                false
+            }
+            TaskForegroundService.StartResult.NO_ACCOUNTS -> {
+                toast("没有可运行账号，请先完成用水登录或积分登录")
+                false
+            }
+            TaskForegroundService.StartResult.FAILED -> {
+                toast("积分任务启动失败，请保持应用在前台后重试")
+                false
+            }
+        }
+
+    /**
+     * 先启动用户请求，再申请通知权限；即使权限弹窗期间页面重建，任务也不会丢失。
+     */
+    private fun runWithNotificationPermission(action: () -> Boolean) {
+        if (!action()) return
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED &&
+            !notificationRequestInFlight
+        ) {
+            notificationRequestInFlight = true
+            requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    private fun missingDoorPermissions(): List<String> =
+        listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+            .filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+
+    /** 首次进入门禁操作页发起申请，后续由用户按需重试。 */
+    private fun requestDoorPermissions(automatic: Boolean = false) {
+        if (bleRequestInFlight) return
+        val missing = missingDoorPermissions()
+        if (missing.isEmpty()) return
+
+        val prefs = getSharedPreferences(BLE_PREFS, MODE_PRIVATE)
+        val alreadyAsked = prefs.getBoolean(KEY_BLE_PERMISSION_ASKED, false)
+        if (automatic && alreadyAsked) return
+        if (alreadyAsked && missing.none(::shouldShowRequestPermissionRationale)) {
+            val appSettings = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", packageName, null)
+            )
+            if (runCatching { startActivity(appSettings) }.isFailure) {
+                toast("请在系统设置中为本应用允许「附近的设备」")
+            }
+            return
+        }
+        bleRequestInFlight = true
+        if (runCatching { blePermissions.launch(missing.toTypedArray()) }.isSuccess) {
+            prefs.edit().putBoolean(KEY_BLE_PERMISSION_ASKED, true).apply()
+        } else {
+            bleRequestInFlight = false
+            toast("无法打开系统权限弹窗，请重试")
+        }
+    }
+
+    /**
+     * 拉起系统蓝牙开关。
+     *
+     * 应用无法自己打开蓝牙（Android 13 起必须由用户确认），所以只发系统请求。
+     * 未授予 `BLUETOOTH_CONNECT` 时先要权限，否则这次请求会被系统直接丢弃。
+     */
+    private fun requestEnableBluetooth() {
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestDoorPermissions()
+            return
+        }
+        val launched = runCatching {
+            enableBluetooth.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+        }.isSuccess
+        if (!launched) toast("无法打开系统蓝牙开关，请手动打开蓝牙后重试")
+    }
+
+    private fun observeTaskCompletion() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                var wasRunning = TaskRunRepository.state.value.running
+                var gained = TaskRunRepository.state.value.totalGained
+                TaskRunRepository.state.collect { state ->
+                    val finished = wasRunning && !state.running &&
+                        (state.result == TaskRunResult.COMPLETED || state.result == TaskRunResult.PARTIAL)
+                    if (state.totalGained > gained || finished) {
+                        refreshCurrentScore()
+                    }
+                    wasRunning = state.running
+                    gained = state.totalGained
+                }
+            }
+        }
+    }
+
+    private fun switchAccount(phone: String) {
+        val account = viewModel.selectAccount(phone)
+        if (account == null) {
+            toast("账号不存在")
+            return
+        }
+        toast("已切换到 $account")
+        refreshRecentWaterBills()
+        refreshCurrentScore()
+        updateWidgets()
+    }
+
+    private fun refreshHome() {
+        var pendingRequests = 2
+        val onRequestComplete = {
+            pendingRequests--
+            if (pendingRequests == 0) viewModel.setHomeRefreshing(false)
+        }
+
+        viewModel.setHomeRefreshing(true)
+        refreshRecentWaterBills()
+        refreshCurrentScore(onRequestComplete)
+        fetchDevices(showFeedback = false, showProgress = true, onComplete = onRequestComplete)
+    }
+
+    private fun refreshCurrentScore(onComplete: () -> Unit = {}) {
+        val generation = ++scoreGeneration
+        val account = AccountStore.getCurrent(this)
+        val token = account?.token?.takeIf { it.isNotBlank() } ?: account?.appToken?.takeIf { it.isNotBlank() }
+        if (account == null || token.isNullOrBlank()) {
+            viewModel.setCurrentScoreData(null, null, null)
+            onComplete()
+            return
+        }
+        val (onMission, onLogs, onWallet) = scoreRefreshCallbacks(generation, account, onComplete)
+        val walletToken = account.appToken?.takeIf { it.isNotBlank() } ?: token
+        IlifeApi.missionLstWithToken(token, !account.hasToken(), onMission)
+        IlifeApi.scoreLstWithToken(token, !account.hasToken(), onLogs)
+        IlifeApi.walletOwnerWithToken(walletToken, onWallet)
+    }
+
+    private fun scoreRefreshCallbacks(
+        generation: Int,
+        account: Account,
+        onComplete: () -> Unit
+    ): Triple<IlifeApi.JsonCallback, IlifeApi.JsonCallback, IlifeApi.JsonCallback> {
+        var pending = 3
+        val shownLoginMessages = mutableSetOf<String>()
+        fun callback(useApp: Boolean, checkLogin: Boolean, store: (org.json.JSONObject?) -> Unit) = IlifeApi.JsonCallback { json, _ ->
+            runOnUiThread {
+                if (destroyed) return@runOnUiThread
+                val current = AccountStore.getCurrent(this)
+                if (generation == scoreGeneration && current?.phone == account.phone &&
+                    current.token == account.token && current.appToken == account.appToken) {
+                    if (checkLogin) LoginStatusStore.record(current, useApp, TokenValidity.from(json))
+                    store(json)
+                    TokenValidity.expiredMessage(json, useApp)?.let {
+                        if (shownLoginMessages.add(it)) toast(it)
+                    }
+                }
+                pending--
+                if (pending == 0) onComplete()
+            }
+        }
+        return Triple(
+            callback(!account.hasToken(), checkLogin = true) { json ->
+                val score = json?.takeIf { it.optInt("code", -1) == 0 }?.optJSONObject("data")
+                    ?.optJSONObject("accScoreRsp")?.optInt("validScore")
+                viewModel.setCurrentScoreData(score = score)
+            },
+            callback(!account.hasToken(), checkLogin = false) { json -> viewModel.setCurrentScoreData(logs = json) },
+            callback(account.hasAppToken() || !account.hasToken(), checkLogin = account.hasAppToken()) { json ->
+                val balance = try {
+                    json?.let { WalletResponseParser.dashboardBalance(it, account.eid) }
+                } catch (_: IllegalArgumentException) {
+                    null
+                }
+                viewModel.setCurrentWalletData(balance,
+                    if (balance == null) "钱包刷新失败，请下拉重试" else null)
+            }
+        )
+    }
+
+    private fun observeWaterSettlement() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                UsageHistoryStore.waterSettled.collect { accountKey ->
+                    val account = AccountStore.getCurrent(this@ConfigActivity)
+                    val currentKey = account?.phone?.takeIf(String::isNotBlank) ?: account?.uid
+                    if (accountKey == currentKey) refreshCurrentScore()
+                }
+            }
+        }
+    }
+
+    private fun refreshRecentWaterBills() {
+        hasLoadedHistory = true
+        val generation = ++historyGeneration
+        val account = AccountStore.getCurrent(this)
+        val token = account?.appToken?.takeIf(String::isNotBlank)
+        val accountKey = account?.phone?.takeIf(String::isNotBlank) ?: account?.uid
+        if (token == null || accountKey.isNullOrBlank()) {
+            viewModel.setHistorySyncNote("仅统计已获取的记录")
+            return
+        }
+        fun isCurrent(): Boolean = !destroyed && generation == historyGeneration &&
+            AccountStore.getCurrent(this)?.phone == account.phone
+        fun failed() = viewModel.setHistorySyncNote("部分记录未同步，下拉可重试")
+        // 列表仅提供最近 20 笔订单；逐笔读详情才能包含积分抵扣，不阻塞余额展示。
+        fun loadDetails(ids: List<String>, index: Int) {
+            if (!isCurrent()) return
+            if (index == ids.size) {
+                viewModel.setHistorySyncNote("近期账单已同步")
+                return
+            }
+            val id = ids[index]
+            IlifeApi.exchangeBillWithToken(token, id) { json, err ->
+                runOnUiThread {
+                    if (!isCurrent()) return@runOnUiThread
+                    if (err != null) {
+                        failed()
+                        return@runOnUiThread
+                    }
+                    val consumption = try {
+                        WaterBillUiStateFactory.consumption(json, id)
+                    } catch (_: IllegalArgumentException) {
+                        failed()
+                        return@runOnUiThread
+                    }
+                    if (consumption != null) UsageHistoryStore.record(this, accountKey, consumption)
+                    loadDetails(ids, index + 1)
+                }
+            }
+        }
+        viewModel.setHistorySyncNote("正在补齐近期消费记录…")
+        IlifeApi.billListWithToken(token) { json, err ->
+            runOnUiThread {
+                if (!isCurrent()) return@runOnUiThread
+                if (err != null) {
+                    failed()
+                    return@runOnUiThread
+                }
+                val ids = try {
+                    WaterBillUiStateFactory.records(json).map { it.id }
+                } catch (_: IllegalArgumentException) {
+                    failed()
+                    return@runOnUiThread
+                }
+                loadDetails(ids, 0)
+            }
+        }
+    }
+
+    private fun openAddDevice() {
+        addDevice.launch(Intent(this, DeviceAddActivity::class.java))
+    }
+
+    private fun editDevice(deviceId: String, alias: String, note: String) {
+        val account = AccountStore.getCurrent(this)
+        if (account == null || deviceId.isBlank()) return
+        account.setDeviceAlias(deviceId, alias)
+        account.setDeviceNote(deviceId, note)
+        AccountStore.updateCurrent(this, account)
+        viewModel.reloadAccounts()
+        toast("设备信息已保存")
+    }
+
+    private fun removeDevice(deviceId: String) {
+        val account = AccountStore.getCurrent(this)
+        if (account == null || deviceId.isBlank()) return
+        if (WaterControlState.state.value?.deviceId == deviceId || viewModel.uiState.value.stoppingDeviceId == deviceId) {
+            toast("请先停止接水，再移除设备")
+            return
+        }
+        invalidateDeviceSync()
+        account.forgetDevice(deviceId)
+        AccountStore.updateCurrent(this, account)
+        viewModel.reloadAccounts()
+        updateWidgets()
+        toast("设备已从本地移除")
+
+        IlifeApi.deviceFavorite(this, deviceId, true) { _, err ->
+            if (err != null) runOnUiThread {
+                if (!destroyed) toast("本地已移除，服务器收藏未同步")
+            }
+        }
+    }
+
+    /** 置顶/取消置顶设备；只影响本地列表顺序。 */
+    private fun toggleDevicePin(deviceId: String) {
+        val account = AccountStore.getCurrent(this) ?: return
+        val next = !account.isPinned(deviceId)
+        account.setPinned(deviceId, next)
+        AccountStore.addOrUpdateKeepingCurrent(this, account)
+        viewModel.reloadAccounts()
+        toast(if (next) "已置顶" else "已取消置顶")
+    }
+
+    private fun selectControlCenterDevice(deviceId: String) {
+        val account = AccountStore.getCurrent(this)
+        if (account == null || deviceId.isBlank()) return
+        if (account.selectedDeviceId() == deviceId) {
+            toast("已是控制中心默认设备")
+            return
+        }
+        account.selectDevice(deviceId)
+        AccountStore.updateCurrent(this, account)
+        viewModel.reloadAccounts()
+        updateWidgets()
+        toast("已设为控制中心默认设备")
+    }
+
+    private fun invalidateDeviceSync(): Int {
+        viewModel.setDeviceSyncing(false)
+        return ++deviceSyncGeneration
+    }
+
+    /** 拉取主页收藏设备列表；首次同步时自动选择第一台设备。 */
+    private fun fetchDevices(
+        showFeedback: Boolean,
+        showProgress: Boolean = false,
+        onComplete: () -> Unit = {}
+    ) {
+        val generation = invalidateDeviceSync()
+        val account = AccountStore.getCurrent(this)
+        if (account == null || (!account.hasToken() && !account.hasAppToken())) {
+            if (showFeedback) toast("请先登录")
+            onComplete()
+            return
+        }
+
+        if (showFeedback) toast("正在同步设备…")
+        if (showProgress) viewModel.setDeviceSyncing(true)
+        val useApp = account.hasAppToken()
+        val token = if (useApp) account.appToken else account.token
+        IlifeApi.masterWithToken(token, useApp) { json, err ->
+            runOnUiThread {
+                if (destroyed) return@runOnUiThread
+                try {
+                    applyDeviceSyncResult(generation, account.phone, json, err, showFeedback)
+                } finally {
+                    if (generation == deviceSyncGeneration) viewModel.setDeviceSyncing(false)
+                    onComplete()
+                }
+            }
+        }
+    }
+
+    private fun applyDeviceSyncResult(
+        generation: Int,
+        accountPhone: String,
+        json: org.json.JSONObject?,
+        err: String?,
+        showFeedback: Boolean
+    ) {
+        if (generation != deviceSyncGeneration) return
+        // 使用最新本地账户，保留同步期间新增的设备、别名和默认选择。
+        val account = AccountStore.get(this, accountPhone) ?: return
+        val feedback = showFeedback && AccountStore.getCurrent(this)?.phone == accountPhone
+        if (json == null) {
+            if (feedback) toast("同步失败：${err ?: "未知错误"}")
+            return
+        }
+        val code = json.optInt("code", -999)
+        when {
+            code == -99 -> {
+                if (feedback) toast(requireNotNull(TokenValidity.expiredMessage(json, account.hasAppToken())))
+                return
+            }
+            code != 0 -> {
+                if (feedback) toast("同步失败：code=$code")
+                return
+            }
+        }
+        val favos = json.optJSONObject("data")?.optJSONArray("favos")
+        if (favos == null || favos.length() == 0) {
+            if (feedback) toast("暂无已收藏设备")
+            return
+        }
+        val devices = mutableListOf<Pair<String, String>>()
+        for (index in 0 until favos.length()) {
+            favos.optJSONObject(index)?.let { device ->
+                device.optString("id", "").takeIf(String::isNotBlank)?.let { id ->
+                    devices += id to device.optString("name", "")
+                }
+            }
+        }
+        val selectedDevice = account.selectedDeviceId()
+        devices.asReversed().forEach { (id, name) -> account.rememberDevice(id, name) }
+        (selectedDevice.takeIf(String::isNotBlank) ?: devices.firstOrNull()?.first)
+            ?.let(account::selectDevice)
+        AccountStore.addOrUpdateKeepingCurrent(this, account)
+        if (feedback) toast("已同步 ${devices.size} 台设备")
+        viewModel.reloadAccounts()
+        updateWidgets()
+    }
+
+    private fun startDevice(deviceId: String): Boolean {
+        if (viewModel.uiState.value.stoppingDeviceId != null) {
+            toast("停止请求正在处理，请稍后再启动")
+            return false
+        }
+        val account = AccountStore.getCurrent(this)
+        if (account == null) {
+            toast("请先登录")
+            return false
+        }
+        if (!account.hasAppToken()) {
+            toast("请用同一手机号再次短信登录，并选择用水登录")
+            return false
+        }
+
+        if (deviceId.isBlank()) {
+            toast("请先选择设备")
+            return false
+        }
+
+        return when (
+            WaterService.start(this, deviceId, AppWidgetManager.INVALID_APPWIDGET_ID)
+        ) {
+            WaterService.StartResult.STARTED -> true
+            WaterService.StartResult.ALREADY_RUNNING -> {
+                toast("已有接水会话正在监测，请勿重复启动")
+                true
+            }
+            WaterService.StartResult.FAILED -> {
+                toast("设备启动失败，请稍后重试")
+                false
+            }
+        }
+    }
+
+    private fun updateWidgets() {
+        val manager = AppWidgetManager.getInstance(this)
+        val ids = manager.getAppWidgetIds(ComponentName(this, WaterWidgetProvider::class.java))
+        ids.forEach { id -> manager.updateAppWidget(id, WaterWidgetProvider.buildViews(this, id, null)) }
+    }
+
+    private fun toast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+}

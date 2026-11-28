@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  快捷设置磁贴图标：开宿舍门。
+
+  造型：一扇带把手的门 + 向右的开门箭头。
+  刻意不用水滴 —— 饮水机的「启动设备」磁贴已经占了水滴
+  （ic_water_drop），两个磁贴图标一样会分不清。
+
+  QS 磁贴只吃单色 alpha，这里统一用纯白填充，由系统着色。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- 门框：空心矩形（外框减内框） -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M4,3 L13,3 L13,21 L4,21 Z M5.6,4.6 L5.6,19.4 L11.4,19.4 L11.4,4.6 Z" />
+
+    <!-- 门把手 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M9.7,11.4 L11.1,11.4 L11.1,12.8 L9.7,12.8 Z" />
+
+    <!-- 开门箭头（指向门外） -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M15,11.2 L19.2,11.2 L19.2,8.6 L22.6,12 L19.2,15.4 L19.2,12.8 L15,12.8 Z" />
+</vector>

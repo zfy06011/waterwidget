@@ -1,0 +1,11 @@
+WaterWidget 档案前端
+
+2026-11-28 版本采用 Wenku8 Flutter 固定提交 e3f82709f562808e66cb6ee0ed5fddad28f4b507 的书架几何与滚动物理、纸面转场、档案排版、玻璃底栏及光学着色器。
+https://github.com/mikufoxxx/Wenku8_Flutter/tree/e3f82709f562808e66cb6ee0ed5fddad28f4b507
+
+本次适配将书目替换为 WaterWidget 插件与服务目录，扩展了列表换序后的焦点恢复、辅助功能、资料封面、字体与 SkSL 着色器兼容路径。上游组合发行使用 GNU GPL v3。保留的版权声明、上游许可和 GNU GPL v3 全文随本包提供。
+
+随附的 Liquid Glass Easy 5.0.0 来自该固定提交的 third_party 目录，使用 MIT 许可。Source Han Serif CN 字体由 Adobe 等作者提供，IBM Plex Mono 来自 IBM Plex，两者均采用 SIL Open Font License 1.1。
+https://github.com/google/fonts/tree/main/ofl/ibmplexmono
+
+本次修改的 Flutter 源码位于 WaterWidget 工程的 android/flutter_ui，Android 启动入口和业务页面位于 android/src/main。对应源码与构建配置保存在随交付提供的本地工程。
