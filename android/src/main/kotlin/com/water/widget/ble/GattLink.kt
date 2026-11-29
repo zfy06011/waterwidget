@@ -1,5 +1,6 @@
 package com.water.widget.ble
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
@@ -9,6 +10,7 @@ import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.os.Build
+import android.content.pm.PackageManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -122,7 +124,11 @@ internal class GattLinkImpl(
         session.endSession()
         // 先 disconnect 再 close：断开回调仍会进 session，
         // 让协议栈把 client 正常注销掉（旧实现里 activeAttempt 提前置空，回调被丢弃）。
-        runCatching { gatt?.disconnect() }
+        val canDisconnect = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
+                PackageManager.PERMISSION_GRANTED
+        if (canDisconnect) runCatching { gatt?.disconnect() }
+        // close() releases the local GATT client even if BLUETOOTH_CONNECT was revoked.
         runCatching { gatt?.close() }
         gatt = null
         write = null
