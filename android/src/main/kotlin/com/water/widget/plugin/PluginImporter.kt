@@ -26,19 +26,28 @@ internal object PluginImporter {
     private val fingerprintPattern = Regex("^[0-9a-f]{64}$")
 
     fun validate(apk: PluginApkFacts?, hostPackageName: String): PluginImportResult {
-        val packageName = apk?.packageName
-        val reason = when {
-            apk == null || packageName.isNullOrBlank() -> "不是有效的安装包"
-            packageName == hostPackageName -> "不能导入宿主自身"
-            !isPluginPackage(packageName) -> "包名不符合插件命名规则"
-            apk.services.none { it.exported && it.declaresPluginAction } -> "未声明插件服务"
-            !isValidSignerSet(apk.signerCertificateSha256) -> "APK 缺少有效签名"
-            else -> null
+        if (apk == null) return PluginImportResult.Rejected("不是有效的安装包")
+        val packageName = apk.packageName?.takeIf(String::isNotBlank)
+            ?: return PluginImportResult.Rejected("不是有效的安装包")
+        if (packageName == hostPackageName) {
+            return PluginImportResult.Rejected("不能导入宿主自身")
         }
-        if (reason != null) return PluginImportResult.Rejected(reason)
+        if (!isPluginPackage(packageName)) {
+            return PluginImportResult.Rejected("包名不符合插件命名规则")
+        }
+        val pluginServiceCount = apk.services.count { it.exported && it.declaresPluginAction }
+        if (pluginServiceCount == 0) {
+            return PluginImportResult.Rejected("未声明插件服务")
+        }
+        if (pluginServiceCount > 1) {
+            return PluginImportResult.Rejected("插件只能声明一个服务入口")
+        }
+        if (!isValidSignerSet(apk.signerCertificateSha256)) {
+            return PluginImportResult.Rejected("APK 缺少有效签名")
+        }
         return PluginImportResult.NeedsTrust(
-            packageName = requireNotNull(packageName),
-            signerCertificateSha256 = requireNotNull(apk).signerCertificateSha256,
+            packageName = packageName,
+            signerCertificateSha256 = apk.signerCertificateSha256,
             previouslyTrusted = false
         )
     }
