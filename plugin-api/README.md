@@ -5,9 +5,10 @@ This directory is the single source of truth for the Android Binder/AIDL contrac
 ## AIDL source
 
 - `src/main/aidl/com/water/widget/plugin/IPluginService.aidl`
-- Protocol version 1
+- Protocol versions 1 and 2
 - Descriptor: `com.water.widget.plugin.IPluginService`
-- Methods: `protocolVersion()` and `fetchCards(requestJson)`
+- v1 methods: `protocolVersion()` and `fetchCards(requestJson)`
+- v2 appends `importSelectedFile(in byte[] data, String mimeType)`; the v1 transaction order is unchanged.
 
 The host app and the sample plugin projects add this directory to their Android `main` AIDL source sets. Do not copy the interface into individual plugin projects; update this file and the protocol compatibility tests instead.
 
@@ -30,7 +31,7 @@ The value is a comma-separated list (maximum 12 valid IDs). Current recognized r
 | ID | Meaning | User decision |
 |---|---|---|
 | `host.network.request` | Future host-proxied network access | Optional grant |
-| `host.storage.selected.read` | Future access to files explicitly selected by the user | Optional grant |
+| `host.storage.selected.read` | User-initiated selected-file transfer (v2) | Optional grant |
 | `host.notifications.local` | Future local notifications through the host | Optional grant |
 | `device.door.unlock` | Physical door control | Always blocked in the generic capability center |
 | `account.credentials.read` | Account passwords or tokens | Always blocked |
@@ -39,7 +40,7 @@ The value is a comma-separated list (maximum 12 valid IDs). Current recognized r
 
 Unknown IDs are shown as unknown and denied. Missing declarations mean no requested capabilities. All grants are denied by default and stored against both the package name and the current signing identity. A signer change, uninstall, or revoked trust clears prior grants; an update signed by the same certificate keeps the decision. A verified certificate rotation is accepted for plugin trust but still requires fresh capability decisions.
 
-**Important boundary:** this release adds the declaration, storage, UI and authorization-check foundation. The v1 plugin protocol does not yet expose host network, file or notification APIs, so saving a grant does not make those APIs available. Future host API entry points must call the registry's capability gate before acting. This permission center does not sandbox a plugin process and cannot remove Android permissions declared by the plugin's own APK; Android remains responsible for those app permissions. Plugin metadata is self-declared and is not proof of developer identity.
+**Important boundary:** file transfer is available only through the explicit v2 user-initiated flow below. Network and notification APIs are not exposed yet. Saving a grant alone does not expose an API. Future host API entry points must implement authorization checks before acting. This permission center does not sandbox a plugin process and cannot remove Android permissions declared by the plugin's own APK; Android remains responsible for those app permissions. Plugin metadata is self-declared and is not proof of developer identity.
 
 High-risk operations such as payments, door unlocking, credentials, SMS, accessibility and background device control must be implemented as separate host-owned workflows with their own checks. They must never be enabled merely by adding a manifest declaration.
 
@@ -60,3 +61,44 @@ The declared protocol is display metadata only; the host still verifies the actu
 Only trusted installed packages supply display descriptors. Names and categories are self-declared, not proof of publisher identity.
 No new device, network, account, payment or door-control capability is granted by this metadata.
 Trust confirmation requires a matching host-staged import within five minutes; cancellation or successful confirmation invalidates the pending request. A manually replaced signer does not inherit enabled status.
+
+## Protocol v2: selected-file import
+
+The Flutter plugin detail page exposes a file-selection action only for an enabled plugin
+that declares protocol 2 and has the `host.storage.selected.read` grant. The user must
+confirm the destination and select a file via Android's system document picker each time.
+
+The host checks the installed package, trusted signing identity, installation/update
+timestamps, declared capability, and grant before selecting a file, again before reading,
+and before the Binder RPC. It sends only the selected file bytes (maximum 128 KiB) and
+an advisory MIME type. No URI, local path, persistent Android file grant, network proxy,
+or account credentials are provided. The plugin returns the existing JSON cards response.
+Timeouts and malformed responses are handled by the existing bounded RPC client.
+
+For a v2 plugin, set the application metadata:
+```xml
+<meta-data android:name="com.water.widget.plugin.PROTOCOL_VERSION" android:value="2" />
+<meta-data android:name="com.water.widget.plugin.CAPABILITIES" android:value="host.storage.selected.read" />
+```
+
+Implement the existing v1 methods plus the appended method. Minimal demonstration:
+
+```kotlin
+override fun protocolVersion(): Int = 2
+
+override fun importSelectedFile(data: ByteArray?, mimeType: String?): String {
+    val size = requireNotNull(data).size
+    require(size <= 128 * 1024)
+    return """{"cards":[{"id":"file.summary","title":"File received","body":"Received $size bytes"}]}"""
+}
+```
+
+An old v1 binary continues to serve cards without implementing the added transaction.
+When rebuilding a v1 sample using the new shared AIDL source, implement the appended
+method by rejecting it; continue returning protocolVersion 1. A v1 plugin never receives
+the file transaction from the host.
+
+This is a host-initiated, one-time data transfer, not a general plugin-to-host RPC or
+arbitrary filesystem API. A recipient may copy the bytes once delivered; revocation
+cannot delete data it already received. Large files and streaming are intentionally
+out of scope for this first version. The included water and door samples remain v1.
