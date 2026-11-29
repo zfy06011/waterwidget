@@ -57,7 +57,13 @@ Android 16 起，网页型 NFC 标签会由系统按网页链接处理。应用�
 
 项目采用 Gradle Kotlin DSL、Gradle 9.5、AGP 9.3.0、JDK 21、内置 Kotlin 2.4.0 和 Jetpack Compose。立体书架变体通过 add-to-app 接入 Flutter 3.47.7。当前 compileSdk 为 Android API 37，targetSdk 为 API 35；AGP 9.3.0 支持 API 37。宿主已迁移到 AGP 内置 Kotlin，并暂时保留旧 DSL 兼容模式以适配 Flutter 3.47.7。源码通过 Gradle `sourceSets` 直接使用仓库根目录的 `src/main` 和 `src/test`。插件宿主与独立插件 APK 共用仓库根目录 `plugin-api/src/main/aidl` 中的 AIDL 接口。
 
-### 配置参数
+### Android SDK 依赖
+
+宿主的 `compileSdk` 为 API 37。Android 17 的 SDK Manager 包名是 `platforms;android-37.0`（不是 `platforms;android-37`）；同时需要 Build Tools 36.0.0 和 NDK 28.2.13676358。独立 water/door 示例插件仍使用 API 36。
+
+Android Studio 中可在 SDK Manager 安装 Android 17 / Cinnamon Bun 平台、Build Tools 36.0.0 和对应 NDK。CI 会预先安装这些包，再执行 Gradle 构建。
+
+## 配置参数
 
 项目中的 API 地址、签名盐值等信息通过 `secrets.properties` 注入，**不会提交到版本控制**。构建前需手动创建：
 
