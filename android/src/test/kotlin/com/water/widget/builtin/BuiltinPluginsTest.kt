@@ -88,7 +88,7 @@ class BuiltinPluginsTest {
         assertEquals(expected, builtinPlugins())
 
         registry.setEnabled(packageName, true)
-        assertEquals(listOf(RegisteredPlugin(packageName, enabled = true)), registry.listedPlugins())
+        assertEquals(listOf(RegisteredPlugin(packageName, enabled = true, trusted = true)), registry.listedPlugins())
         assertEquals(expected, builtinPlugins())
 
         installed = emptySet()
