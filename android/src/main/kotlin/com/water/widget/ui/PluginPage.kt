@@ -112,9 +112,9 @@ internal fun rememberDashboardPlugins(registry: PluginRegistry, coreRendered: De
                         is PluginImportResult.NeedsTrust -> pendingTrust = result
                         is PluginImportResult.Rejected -> importFailure = result.reason
                     }
-                } catch (_: RuntimeException) {
+                } catch (_: Exception) {
                     currentCoroutineContext().ensureActive()
-                    importFailure = "无法保存插件登记"
+                    importFailure = "插件导入失败，请检查 APK 文件和大小限制"
                 } finally {
                     importing = false
                 }
@@ -129,7 +129,7 @@ internal fun rememberDashboardPlugins(registry: PluginRegistry, coreRendered: De
                     registry.confirmPluginTrust(request.packageName, request.signerCertificateSha256)
                     pendingTrust = null
                     refresh++
-                } catch (_: RuntimeException) {
+                } catch (_: Exception) {
                     currentCoroutineContext().ensureActive()
                     importFailure = "无法保存插件签名信任记录"
                 } finally {
