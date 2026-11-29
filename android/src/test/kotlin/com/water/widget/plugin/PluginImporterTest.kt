@@ -68,6 +68,21 @@ class PluginImporterTest {
     }
 
     @Test
+    fun rejectsMultiplePluginServices() {
+        assertEquals(
+            PluginImportResult.Rejected("插件只能声明一个服务入口"),
+            validate(
+                valid.copy(
+                    services = listOf(
+                        PluginApkService(exported = true, declaresPluginAction = true),
+                        PluginApkService(exported = true, declaresPluginAction = true)
+                    )
+                )
+            )
+        )
+    }
+
+    @Test
     fun rejectsMissingSigner() {
         assertEquals(
             PluginImportResult.Rejected("APK 缺少有效签名"),
