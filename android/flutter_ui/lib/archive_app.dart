@@ -513,7 +513,69 @@ class _BookPageState extends State<_BookPage> {
   final _bodyTitle = GlobalKey();
   bool _titleInToolbar = false;
   final Set<String> _pendingCapabilities = {};
+  bool _selectingFile = false;
   CatalogController get model => widget.model;
+
+  Future<void> _selectFile(ShelfEntry book) async {
+    if (_selectingFile) return;
+    setState(() => _selectingFile = true);
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('将文件交给插件'),
+          content: Text(
+            '你选择的文件内容将交给「${book.title}」（${book.id}）。'
+            '插件收到内容后可能自行保存或使用它，请勿选择敏感文件。'
+            '每次只能选择一个不超过 128 KiB 的文件。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('选择文件'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      await _perform(context, () async {
+        final result = await model.selectPluginFile(book.id);
+        if (!mounted || result == null) return;
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('插件返回结果'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (result.isEmpty) const Text('插件未返回结果卡片'),
+                  for (final row in result) ...[
+                    Text(row.title),
+                    Text(row.description),
+                    const SizedBox(height: 8),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('关闭'),
+              ),
+            ],
+          ),
+        );
+      });
+    } finally {
+      if (mounted) setState(() => _selectingFile = false);
+    }
+  }
 
   void _syncTitle() {
     final box = _bodyTitle.currentContext?.findRenderObject();
@@ -619,7 +681,7 @@ class _BookPageState extends State<_BookPage> {
                   const Padding(
                     padding: EdgeInsets.all(14),
                     child: Text(
-                      '以下授权仅适用于 WaterWidget 宿主未来提供的对应接口。本版本先保存你的授权决定；尚未开放的接口不会因此获得调用能力。此处也不能限制插件独立进程自身声明的 Android 权限。',
+                      '授权仅适用于 WaterWidget 提供的接口。文件导入需插件支持协议 v2，且每次都要手动选择文件。网络和通知接口暂未开放。此处不限制插件独立进程自身的 Android 权限。',
                       style: TextStyle(fontSize: 12),
                     ),
                   ),
@@ -653,6 +715,26 @@ class _BookPageState extends State<_BookPage> {
                             ),
                     ),
                 ],
+              ),
+            ),
+          ],
+          if (external &&
+              book.enabled &&
+              book.declaredProtocol == 2 &&
+              book.capabilities.any(
+                (capability) =>
+                    capability.id == 'host.storage.selected.read' &&
+                    capability.grantable &&
+                    capability.granted,
+              )) ...[
+            const SizedBox(height: 16),
+            ContentPanel(
+              padding: EdgeInsets.zero,
+              child: _ArchiveRow(
+                icon: CupertinoIcons.doc,
+                title: _selectingFile ? '正在处理文件…' : '选择文件交给插件',
+                detail: '一次一个文件 · 最大 128 KiB',
+                onTap: _selectingFile ? null : () => _selectFile(book),
               ),
             ),
           ],
