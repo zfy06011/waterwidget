@@ -51,6 +51,37 @@ class PluginCapabilityTest {
     }
 
     @Test
+    fun signerRotationClearsOldGrantRecords() = runBlocking {
+        val preferences = FakePreferences()
+        val oldIdentity = PluginCapabilities.signerIdentity(setOf("b".repeat(64)))!!
+        preferences.setCapabilitySignerIdentity(packageName, oldIdentity)
+        preferences.setCapabilityGranted(packageName, oldIdentity, "host.network.request", true)
+
+        val registry = registry(preferences)
+        assertFalse(registry.hasCapability(packageName, "host.network.request"))
+
+        assertTrue(preferences.grantedCapabilities(packageName, oldIdentity).isEmpty())
+        assertEquals(identity, preferences.capabilitySignerIdentity(packageName))
+    }
+
+    @Test
+    fun uninstallClearsStoredCapabilityGrants() = runBlocking {
+        val preferences = FakePreferences(imported = setOf(packageName))
+        preferences.setCapabilitySignerIdentity(packageName, identity)
+        preferences.setCapabilityGranted(packageName, identity, "host.network.request", true)
+        val registry = PluginRegistry(
+            client = PluginClient(PluginTransport { _, _ -> error("No Binder calls expected") }),
+            preferences = preferences,
+            discoverPackages = { emptySet() }
+        )
+
+        registry.listedPlugins()
+
+        assertTrue(preferences.grantedCapabilities(packageName, identity).isEmpty())
+        assertEquals(null, preferences.capabilitySignerIdentity(packageName))
+    }
+
+    @Test
     fun grantsAreBoundToTheCurrentSignerIdentity() = runBlocking {
         val preferences = FakePreferences()
         val registry = registry(preferences)
@@ -96,12 +127,14 @@ class PluginCapabilityTest {
         }
     }
 
-    private class FakePreferences : PluginPreferences {
+    private class FakePreferences(imported: Set<String> = emptySet()) : PluginPreferences {
         private val grants = mutableMapOf<Pair<String, String>, Set<String>>()
+        private val identities = mutableMapOf<String, String>()
+        private val imported = imported.toMutableSet()
         override fun enabledPackages() = emptySet<String>()
         override fun setEnabled(packageName: String, enabled: Boolean) = Unit
-        override fun importedPackages() = emptySet<String>()
-        override fun addImportedPackage(packageName: String) = Unit
+        override fun importedPackages() = imported.toSet()
+        override fun addImportedPackage(packageName: String) { imported.add(packageName) }
         override fun grantedCapabilities(packageName: String, signerIdentity: String) =
             grants[packageName to signerIdentity].orEmpty()
         override fun setCapabilityGranted(
@@ -117,6 +150,11 @@ class PluginCapabilityTest {
         }
         override fun clearCapabilityGrants(packageName: String) {
             grants.keys.filter { it.first == packageName }.forEach(grants::remove)
+            identities.remove(packageName)
+        }
+        override fun capabilitySignerIdentity(packageName: String) = identities[packageName]
+        override fun setCapabilitySignerIdentity(packageName: String, signerIdentity: String) {
+            identities[packageName] = signerIdentity
         }
     }
 }
