@@ -29,7 +29,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
 /** Visual shell. The bridge only opens existing business screens; it never executes their actions. */
@@ -78,12 +77,14 @@ class ShelfPreviewActivity : FlutterActivity() {
             }
             "catalog" -> async(result) {
                 registry.listedPlugins().map { plugin ->
-                    val label = withContext(Dispatchers.IO) {
-                        runCatching {
-                            packageManager.getApplicationLabel(packageManager.getApplicationInfo(plugin.packageName, 0)).toString()
-                        }.getOrDefault(plugin.packageName)
-                    }
-                    mapOf("id" to plugin.packageName, "title" to label, "publisher" to plugin.packageName,
+                    val descriptor = plugin.descriptor
+                    mapOf("id" to plugin.packageName,
+                        "title" to (descriptor?.title ?: plugin.packageName),
+                        "publisher" to plugin.packageName,
+                        "versionName" to descriptor?.versionName,
+                        "versionCode" to descriptor?.versionCode,
+                        "category" to descriptor?.category,
+                        "declaredProtocol" to descriptor?.declaredProtocol,
                         "status" to when {
                             !plugin.installed -> "待安装"
                             !plugin.trusted -> "未信任"
