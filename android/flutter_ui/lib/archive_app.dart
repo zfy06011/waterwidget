@@ -512,6 +512,7 @@ class _BookPageState extends State<_BookPage> {
   final _scroll = ScrollController();
   final _bodyTitle = GlobalKey();
   bool _titleInToolbar = false;
+  final Set<String> _pendingCapabilities = {};
   CatalogController get model => widget.model;
 
   void _syncTitle() {
@@ -606,6 +607,55 @@ class _BookPageState extends State<_BookPage> {
               ),
             ],
           ),
+          if (external && book.capabilities.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            const ArchiveSection(title: '插件能力与权限'),
+            const SizedBox(height: 12),
+            ContentPanel(
+              padding: EdgeInsets.zero,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.all(14),
+                    child: Text(
+                      '以下授权仅适用于 WaterWidget 宿主未来提供的对应接口。本版本先保存你的授权决定；尚未开放的接口不会因此获得调用能力。此处也不能限制插件独立进程自身声明的 Android 权限。',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  for (final capability in book.capabilities)
+                    _ArchiveRow(
+                      title: capability.title,
+                      detail: '${capability.id} · 风险：${capability.risk} · ${capability.description}',
+                      trailing: capability.grantable
+                          ? Switch(
+                              value: capability.granted,
+                              onChanged: _pendingCapabilities.contains(capability.id)
+                                  ? null
+                                  : (value) async {
+                                      setState(() => _pendingCapabilities.add(capability.id));
+                                      await _perform(
+                                        context,
+                                        () => model.setCapabilityGranted(
+                                          book.id,
+                                          capability.id,
+                                          value,
+                                        ),
+                                      );
+                                      if (mounted) {
+                                        setState(() => _pendingCapabilities.remove(capability.id));
+                                      }
+                                    },
+                            )
+                          : const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 12),
+                              child: Text('禁止授权'),
+                            ),
+                    ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 26),
           ArchiveSection(title: external ? '插件卡片' : '服务目录'),
           const SizedBox(height: 12),
