@@ -173,6 +173,7 @@ internal fun rememberDashboardPlugins(registry: PluginRegistry, coreRendered: De
             }
         }
     }
+    )
 }
 
 @Composable
