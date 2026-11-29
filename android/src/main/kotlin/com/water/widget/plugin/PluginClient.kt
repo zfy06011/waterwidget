@@ -115,8 +115,8 @@ class PluginClient internal constructor(
 }
 
 /**
- * Kotlin client surface for IPluginService. The proxy follows the AIDL declaration's
- * descriptor, transaction order and Parcel layout, and works with a generated plugin Stub.
+ * Small Kotlin surface used by the registry and tests. Android connections are backed by
+ * the generated AIDL proxy so host and plugin APKs share one transaction definition.
  */
 abstract class PluginBinder(val binder: IBinder) {
     abstract fun protocolVersion(): Int
@@ -233,9 +233,9 @@ internal class AndroidPluginTransport(
                 )
             }.getOrNull() ?: return false
             val signingInfo = info.signingInfo ?: return false
-            val current = signingInfo.apkContentsSigners
+            val current = signingInfo.apkContentsSigners.orEmpty()
                 .mapTo(mutableSetOf()) { PluginImporter.fingerprint(it.toByteArray()) }
-            val history = signingInfo.signingCertificateHistory
+            val history = signingInfo.signingCertificateHistory.orEmpty()
                 .mapTo(mutableSetOf()) { PluginImporter.fingerprint(it.toByteArray()) }
             return PluginImporter.signerMatches(current, history, trustedSigners)
         }
