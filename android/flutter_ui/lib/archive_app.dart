@@ -746,7 +746,10 @@ class _DirectoryState extends State<_Directory> {
         ],
       ),
     );
-    if (!mounted || confirmed != true) return;
+    if (!mounted || confirmed != true) {
+      await model.cancelPluginTrust();
+      return;
+    }
 
     final message = await model.confirmPluginTrust(packageName, signers);
     if (mounted && message != null) {
