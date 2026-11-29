@@ -1,9 +1,9 @@
-name: WaterWidget Archive Preview APK
+name: WaterWidget V15.1 StarDrive APK
 
 on:
   push:
     branches:
-      - feat/scroll-reactive-starfield-v15
+      - feat/v15.1-stardrive-android
     paths:
       - 'android/**'
       - '.github/workflows/archive-preview-apk.yml'
@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: archive-preview-${{ github.workflow }}-${{ github.ref }}
+  group: stardrive-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -27,8 +27,8 @@ defaults:
     working-directory: android
 
 jobs:
-  build-archive-preview:
-    name: Flutter checks and Android preview APK
+  build-stardrive:
+    name: Android tests and V15.1 StarDrive APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -50,32 +50,28 @@ jobs:
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "ndk;28.2.13676358"
 
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.47.7'
-          channel: stable
-          cache: true
+      - name: Verify V15.1 frontend asset and JavaScript
+        run: |
+          test -s src/main/assets/waterwidget/index.html
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("src/main/assets/waterwidget/index.html").read_text(encoding="utf-8")
+          assert "V15.1 StarDrive" in html
+          scripts = re.findall(r"<script[^>]*>(.*?)</script>", html, flags=re.S)
+          assert scripts, "No inline JavaScript found"
+          Path("/tmp/waterwidget-stardrive.js").write_text("\n".join(scripts), encoding="utf-8")
+          assert "WaterWidgetNative" in html
+          PY
+          node --check /tmp/waterwidget-stardrive.js
 
       - name: Cache Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Resolve Flutter dependencies
-        working-directory: android/flutter_ui
-        run: flutter pub get
-
-      - name: Analyze Flutter UI
-        working-directory: android/flutter_ui
-        run: flutter analyze --no-pub lib test
-
-      - name: Run Flutter widget tests
-        working-directory: android/flutter_ui
-        run: flutter test --no-pub
-
       - name: Prepare offline Android configuration
         run: cp secrets.properties.example secrets.properties
 
-      - name: Run Android tests and build archive preview APK
+      - name: Run Android tests and build V15.1 StarDrive APK
         run: |
           chmod +x ./gradlew
           ./gradlew -PclientFixPreview=true \
@@ -88,18 +84,17 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: WaterWidget-archive-preview-test-reports
+          name: WaterWidget-V15.1-StarDrive-test-reports
           path: |
             android/app/build/reports/**
             android/app/build/test-results/**
-            android/flutter_ui/build/test_results/**
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Upload archive preview APK
+      - name: Upload V15.1 StarDrive APK
         uses: actions/upload-artifact@v4
         with:
-          name: WaterWidget-Archive-Preview-APK
+          name: WaterWidget-V15.1-StarDrive-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
@@ -107,9 +102,10 @@ jobs:
       - name: Write build summary
         if: success()
         run: |
-          echo "### WaterWidget archive preview APK" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Variant: debug + clientFixPreview" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Package: com.water.widget.clientfix" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Flutter: 3.47.7" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Artifact: WaterWidget-Archive-Preview-APK" >> "$GITHUB_STEP_SUMMARY"
-          echo "- This is a side-by-side preview build, not a signed upgrade for the existing production package." >> "$GITHUB_STEP_SUMMARY"
+          echo "### WaterWidget V15.1 StarDrive APK" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Frontend: WaterWidget_V15.1_StarDrive.html" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Host: Android WebView with local offline asset" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Native bridge: door, water, device list, wallet and original native dashboard" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Demo data: campus status and simulated operations remain local demo values" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Package: com.water.widget.stardrive" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Artifact: WaterWidget-V15.1-StarDrive-APK" >> "$GITHUB_STEP_SUMMARY"

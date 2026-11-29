@@ -42,6 +42,7 @@ import kotlinx.coroutines.launch
 class ConfigActivity : ComponentActivity() {
     companion object {
         const val EXTRA_OPEN_WATER_RECOVERY = "com.water.widget.EXTRA_OPEN_WATER_RECOVERY"
+        const val EXTRA_OPEN_NATIVE_HOME = "com.water.widget.EXTRA_OPEN_NATIVE_HOME"
 
         /** 首页门锁开关自身的轻量偏好，与饮水账号、门锁绑定完全隔离。 */
         private const val BLE_PREFS = "dorm_door_prompt"
@@ -97,13 +98,14 @@ class ConfigActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         bleRequestInFlight = savedInstanceState?.getBoolean(KEY_BLE_REQUEST_IN_FLIGHT) == true
         val section = archiveSection
-        if (BuildConfig.ARCHIVE_UI && section == null &&
+        if (BuildConfig.STARDRIVE_UI && section == null &&
             !intent.getBooleanExtra(EXTRA_OPEN_WATER_RECOVERY, false) &&
+            !intent.getBooleanExtra(EXTRA_OPEN_NATIVE_HOME, false) &&
             (intent.action == Intent.ACTION_MAIN || intent.action == null)) {
             launcherForwarded = true
             // A second launcher tap should resume the existing checkout or login page.
             if (isTaskRoot || intent.action != Intent.ACTION_MAIN) {
-                startActivity(Intent().setClassName(this, "com.water.widget.flutter.ShelfPreviewActivity"))
+                startActivity(Intent(this, com.water.widget.web.StarDriveActivity::class.java))
             }
             finish()
             return

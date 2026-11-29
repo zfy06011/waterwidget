@@ -68,8 +68,8 @@
         </activity>
 
         <activity
-            android:name=".flutter.ShelfPreviewActivity"
-            android:enabled="${shelfPreviewEnabled}"
+            android:name=".web.StarDriveActivity"
+            android:enabled="${starDriveEnabled}"
             android:exported="false"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"

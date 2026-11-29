@@ -36,9 +36,7 @@ android {
     namespace = "com.water.widget"
     compileSdk = 37
     buildToolsVersion = "36.0.0"
-    // 必须显式声明 NDK 版本：不声明时 AGP 8 会跳过 native 库的 strip，
-    // Flutter 的 libflutter.so 会以未剥离形态进包（实测 157.5 MB，剥后 11.2 MB）。
-    // 这是构建缺陷而非体积取舍，不属于可以调的参数。
+    // Pin the NDK for reproducible packaging of Android native dependencies.
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
@@ -46,12 +44,12 @@ android {
         // 正式包名保持固定；仅显式构建的本地预览使用独立包名。
         minSdk = 33
         targetSdk = 35
-        versionCode = if (clientFixPreview) 31 else 28
-        buildConfigField("boolean", "ARCHIVE_UI", clientFixPreview.toString())
+        versionCode = if (clientFixPreview) 32 else 28
+        buildConfigField("boolean", "STARDRIVE_UI", clientFixPreview.toString())
         versionName = "5.7.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        manifestPlaceholders["shelfPreviewEnabled"] = "false"
+        manifestPlaceholders["starDriveEnabled"] = "false"
 
         // 敏感配置注入 BuildConfig，源码不包含实际值。
         buildConfigField("String", "API_GATEWAY", "\"${apiGateway}\"")
@@ -76,6 +74,7 @@ android {
             java.directories += "../src/main/java"
             kotlin.directories += "../src/main/kotlin"
             res.directories += "../src/main/res"
+            assets.directories += "../src/main/assets"
         }
         getByName("test") {
             kotlin.directories += "../src/test/kotlin"
@@ -113,9 +112,9 @@ android {
     buildTypes {
         getByName("debug") {
             if (clientFixPreview) {
-                manifestPlaceholders["shelfPreviewEnabled"] = "true"
-                applicationIdSuffix = ".clientfix"
-                versionNameSuffix = "-archive"
+                manifestPlaceholders["starDriveEnabled"] = "true"
+                applicationIdSuffix = ".stardrive"
+                versionNameSuffix = "-stardrive"
             }
             // 验收构建：环境里给了密钥库就复用同一把，避免依赖 ~/.android/debug.keystore。
             if (releaseSigningConfigured) {
@@ -126,12 +125,11 @@ android {
             if (releaseSigningConfigured) {
                 signingConfig = signingConfigs.getByName("release")
             }
-            // 预览构建需要在 release 变体里也带上 Flutter 与预览包名，
-            // 否则 profile 性能测量只能跑 debug（帧率数据不可用）。
+            // Keep the StarDrive preview package isolated from the production application.
             if (clientFixPreview) {
-                manifestPlaceholders["shelfPreviewEnabled"] = "true"
-                applicationIdSuffix = ".clientfix"
-                versionNameSuffix = "-archive"
+                manifestPlaceholders["starDriveEnabled"] = "true"
+                applicationIdSuffix = ".stardrive"
+                versionNameSuffix = "-stardrive"
             }
             isMinifyEnabled = true
             isShrinkResources = true
@@ -151,17 +149,12 @@ kotlin {
 }
 
 tasks.withType<KotlinCompile>().configureEach {
-    if (!clientFixPreview || (name != "compileDebugKotlin" && name != "compileReleaseKotlin")) {
-        exclude("**/ShelfPreviewActivity.kt")
-    }
+    // The old Flutter shelf preview is retained as source reference but is not part
+    // of the StarDrive WebView APK.
+    exclude("**/ShelfPreviewActivity.kt")
 }
 
 dependencies {
-    if (clientFixPreview) {
-        // 预览包在 debug 与 release 两个变体里都需要 Flutter 模块：
-        // debug 用于功能走查，release 用于 profile 帧率测量。
-        implementation(project(":flutter"))
-    }
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 
     val composeBom = platform("androidx.compose:compose-bom:2026.05.01")
