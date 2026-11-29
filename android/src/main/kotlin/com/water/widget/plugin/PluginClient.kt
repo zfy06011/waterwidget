@@ -50,11 +50,31 @@ class PluginClient internal constructor(
     suspend fun fetchCards(packageName: String, requestJson: String = "{}"): PluginResult =
         watchCards(packageName, requestJson).first()
 
+    internal suspend fun importSelectedFile(
+        packageName: String,
+        bytes: ByteArray,
+        mimeType: String,
+        authorize: suspend () -> Boolean
+    ): PluginResult {
+        if (bytes.size > PluginContract.MAX_SELECTED_FILE_BYTES) {
+            return PluginResult.Failure(PluginFailure.FILE_TOO_LARGE)
+        }
+        return watchCards(
+            packageName, "{}",
+            minimumVersion = PluginContract.FILE_VERSION,
+            authorize = authorize,
+            fetch = { remote -> remote.importSelectedFile(bytes, mimeType) }
+        ).first()
+    }
+
     // The registry keeps collecting after success so a later binder death replaces the cards.
     internal fun watchCards(
         packageName: String,
         requestJson: String,
-        started: TimeMark = TimeSource.Monotonic.markNow()
+        started: TimeMark = TimeSource.Monotonic.markNow(),
+        minimumVersion: Int = PluginContract.VERSION,
+        authorize: suspend () -> Boolean = { true },
+        fetch: (PluginBinder) -> String = { it.fetchCards(requestJson) }
     ): Flow<PluginResult> = flow {
         val died = CompletableDeferred<Unit>()
         val diedResult = PluginResult.Failure(PluginFailure.PLUGIN_DIED)
@@ -75,10 +95,14 @@ class PluginClient internal constructor(
                                 link.register()
                                 remote.protocolVersion()
                             }
-                            if (version != PluginContract.VERSION) {
+                            if (version !in minimumVersion..PluginContract.FILE_VERSION) {
                                 PluginResult.Failure(PluginFailure.PROTOCOL_INCOMPATIBLE)
                             } else {
-                                call(packageName) { PluginContract.parseCards(remote.fetchCards(requestJson)) }
+                                if (!authorize()) {
+                                    PluginResult.Failure(PluginFailure.PERMISSION_DENIED)
+                                } else {
+                                    call(packageName) { PluginContract.parseCards(fetch(remote)) }
+                                }
                             }
                         } catch (error: Throwable) {
                             currentCoroutineContext().ensureActive()
@@ -121,6 +145,8 @@ class PluginClient internal constructor(
 abstract class PluginBinder(val binder: IBinder) {
     abstract fun protocolVersion(): Int
     abstract fun fetchCards(requestJson: String): String
+    open fun importSelectedFile(bytes: ByteArray, mimeType: String): String =
+        throw PluginCallException(PluginFailure.PROTOCOL_INCOMPATIBLE)
 }
 
 internal fun interface PluginTransport {
@@ -334,5 +360,9 @@ private class AidlPluginBinder(binder: IBinder) : PluginBinder(binder) {
 
     override fun fetchCards(requestJson: String): String =
         service.fetchCards(requestJson)
+            ?: throw PluginCallException(PluginFailure.MALFORMED)
+
+    override fun importSelectedFile(bytes: ByteArray, mimeType: String): String =
+        service.importSelectedFile(bytes, mimeType)
             ?: throw PluginCallException(PluginFailure.MALFORMED)
 }
