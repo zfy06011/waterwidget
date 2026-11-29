@@ -125,11 +125,11 @@ icacls "C:\path\to\jdk\bin\java.exe" | Select-String "Mandatory Label"
 |---|---|
 | AGP | 当前固定为 **8.11.1**，与 API 36 配套。AGP 9 需要迁移到内置 Kotlin 并验证 Flutter add-to-app 与旧 DSL 兼容性；Flutter 3.47.7 已提供相关迁移支持，但本仓库尚未完成该迁移，因此本次不直接升级 AGP 9。 |
 | `gradle.properties` | 退到 AGP 8 后**无需任何额外标志**。不要再加 `android.newDsl=false`（那是 AGP 9 的绕过手段）；**更不要**加 `android.builtInKotlin=false`，它会移除 AGP 9 的内置 Kotlin 扩展，导致本工程 `app/build.gradle.kts` 里的 `jvmToolchain(21)` 变成 `Unresolved reference`。 |
-| Build Tools | AGP 8 默认要 35.0.0。若本机只有更高版本，显式指定 `buildToolsVersion`，不要靠伪造 `source.properties` 冒充（AGP 会按 `Pkg.Revision` 校验并报"位置不一致"）。 |
+| Build Tools | 固定为 **36.0.0**，与 compileSdk 36 对齐；CI 显式安装该版本。 |
 
 APK 默认输出位置：
 
-GitHub PR 验证使用示例配置，运行 JVM 测试和 Lint，并构建 Debug APK 与 Android 测试 APK。标签发布还需配置上述五项 API Secrets，以及 `ANDROID_KEYSTORE_BASE64` 和三个签名密码 / 别名 Secrets。推送 `v*` 标签会触发发布流水线，已有同名 Release 时流水线不会替换其附件。
+GitHub PR 验证使用示例配置，运行 Flutter analyze/test、宿主 JVM 测试与 Lint、宿主 Debug/Flutter 书架版构建，并构建 water 与 door 插件 APK 和单元测试。标签发布还需配置上述五项 API Secrets，以及 `ANDROID_KEYSTORE_BASE64` 和三个签名密码 / 别名 Secrets。推送 `v*` 标签会触发发布流水线，已有同名 Release 时流水线不会替换其附件。
 
 APK 默认输出位置：
 
