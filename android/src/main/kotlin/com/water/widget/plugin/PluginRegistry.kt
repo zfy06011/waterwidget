@@ -18,7 +18,8 @@ data class RegisteredPlugin(
     val packageName: String,
     val enabled: Boolean,
     val installed: Boolean = true,
-    val trusted: Boolean = false
+    val trusted: Boolean = false,
+    val descriptor: PluginDescriptor? = null
 )
 
 data class PluginCardUpdate(val packageName: String, val result: PluginResult)
@@ -27,7 +28,8 @@ class PluginRegistry internal constructor(
     private val client: PluginClient,
     private val preferences: PluginPreferences,
     private val discoverPackages: () -> Set<String>,
-    private val isInstalledTrusted: (String) -> Boolean = { false }
+    private val isInstalledTrusted: (String) -> Boolean = { false },
+    private val readDescriptor: (String) -> PluginDescriptor? = { null }
 ) {
     constructor(context: Context) : this(
         context.applicationContext,
@@ -47,7 +49,8 @@ class PluginRegistry internal constructor(
                 packageName,
                 preferences.trustedSigners(packageName)
             )
-        }
+        },
+        { packageName -> PluginDescriptor.read(context, packageName) }
     )
 
     private val importMutex = Mutex()
@@ -75,7 +78,8 @@ class PluginRegistry internal constructor(
                     packageName = packageName,
                     enabled = packageName in active && packageName in trusted,
                     installed = packageName in installed,
-                    trusted = packageName in trusted
+                    trusted = packageName in trusted,
+                    descriptor = if (packageName in trusted) readDescriptor(packageName) else null
                 )
             }
         }
