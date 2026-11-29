@@ -1,47 +1,58 @@
 package com.water.widget.plugin
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PluginImporterTest {
     private val host = "com.water.widget"
     private val plugin = "com.water.widget.plugin.water"
-    private val trustedSigner = PluginImporter.PREVIEW_CERTIFICATE_SHA256
-    private val untrustedSigner = "0".repeat(64)
+    private val signer = "a".repeat(64)
+    private val rotatedSigner = "b".repeat(64)
+    private val unrelatedSigner = "c".repeat(64)
     private val valid = PluginApkFacts(
-        plugin,
-        listOf(PluginApkService(exported = true, declaresPluginAction = true)),
-        setOf(trustedSigner)
+        packageName = plugin,
+        services = listOf(PluginApkService(exported = true, declaresPluginAction = true)),
+        signerCertificateSha256 = setOf(signer),
+        signingCertificateHistorySha256 = setOf(signer)
     )
 
     @Test
     fun rejectsUnparseableArchive() {
-        assertRejection("不是有效的安装包", null)
+        assertEquals(PluginImportResult.Rejected("不是有效的安装包"), validate(null))
     }
 
     @Test
     fun rejectsBlankPackageName() {
-        assertRejection("不是有效的安装包", valid.copy(packageName = " "))
+        assertEquals(
+            PluginImportResult.Rejected("不是有效的安装包"),
+            validate(valid.copy(packageName = " "))
+        )
     }
 
     @Test
     fun rejectsWrongPackagePrefix() {
-        assertRejection("包名不符合插件命名规则", valid.copy(packageName = "com.water.widget.plugins.water"))
+        assertEquals(
+            PluginImportResult.Rejected("包名不符合插件命名规则"),
+            validate(valid.copy(packageName = "com.water.widget.plugins.water"))
+        )
     }
 
     @Test
     fun rejectsHostPackage() {
-        assertRejection("不能导入宿主自身", valid.copy(packageName = host))
-    }
-
-    @Test
-    fun rejectsRegisteredPackage() {
-        assertEquals(PluginImportResult.Rejected("已导入"), validate(valid, setOf(plugin)))
+        assertEquals(
+            PluginImportResult.Rejected("不能导入宿主自身"),
+            validate(valid.copy(packageName = host))
+        )
     }
 
     @Test
     fun rejectsMissingService() {
-        assertRejection("未声明插件服务", valid.copy(services = emptyList()))
+        assertEquals(
+            PluginImportResult.Rejected("未声明插件服务"),
+            validate(valid.copy(services = emptyList()))
+        )
     }
 
     @Test
@@ -50,33 +61,69 @@ class PluginImporterTest {
             PluginApkService(exported = false, declaresPluginAction = true),
             PluginApkService(exported = true, declaresPluginAction = false)
         )
-        assertRejection("未声明插件服务", valid.copy(services = services))
+        assertEquals(
+            PluginImportResult.Rejected("未声明插件服务"),
+            validate(valid.copy(services = services))
+        )
     }
 
     @Test
-    fun rejectsUnknownSigner() {
-        assertRejection("签名不受信任", valid.copy(signerCertificateSha256 = setOf(untrustedSigner)))
+    fun rejectsMissingSigner() {
+        assertEquals(
+            PluginImportResult.Rejected("APK 缺少有效签名"),
+            validate(valid.copy(signerCertificateSha256 = emptySet()))
+        )
     }
 
     @Test
-    fun rejectsMissingSigners() {
-        assertRejection("签名不受信任", valid.copy(signerCertificateSha256 = emptySet()))
+    fun rejectsMalformedSignerFingerprint() {
+        assertEquals(
+            PluginImportResult.Rejected("APK 缺少有效签名"),
+            validate(valid.copy(signerCertificateSha256 = setOf("not-a-sha256")))
+        )
     }
 
     @Test
-    fun rejectsAdditionalUntrustedSigner() {
-        assertRejection("签名不受信任", valid.copy(signerCertificateSha256 = setOf(trustedSigner, untrustedSigner)))
+    fun validThirdPartyApkRequiresExplicitTrust() {
+        assertEquals(
+            PluginImportResult.NeedsTrust(plugin, setOf(signer), previouslyTrusted = false),
+            validate(valid)
+        )
     }
 
     @Test
-    fun acceptsNewPluginSignedByTrustedCertificate() {
-        assertEquals(PluginImportResult.Accepted(plugin), validate(valid))
+    fun exactTrustedSignerMatches() {
+        assertTrue(PluginImporter.signerMatches(setOf(signer), setOf(signer), setOf(signer)))
     }
 
-    private fun assertRejection(reason: String, apk: PluginApkFacts?) {
-        assertEquals(PluginImportResult.Rejected(reason), validate(apk))
+    @Test
+    fun verifiedSingleSignerRotationMatchesTrustedLineage() {
+        assertTrue(
+            PluginImporter.signerMatches(
+                currentSigners = setOf(rotatedSigner),
+                signingHistory = setOf(signer, rotatedSigner),
+                trustedSigners = setOf(signer)
+            )
+        )
     }
 
-    private fun validate(apk: PluginApkFacts?, registered: Set<String> = emptySet()) =
-        PluginImporter.validate(apk, host, registered, PluginImporter.PREVIEW_TRUSTED_CERTIFICATES)
+    @Test
+    fun unrelatedSignerCannotClaimTrustedLineage() {
+        assertFalse(
+            PluginImporter.signerMatches(
+                currentSigners = setOf(unrelatedSigner),
+                signingHistory = setOf(unrelatedSigner),
+                trustedSigners = setOf(signer)
+            )
+        )
+    }
+
+    @Test
+    fun multipleSignersRequireExactSignerSet() {
+        val current = setOf(signer, rotatedSigner)
+        assertTrue(PluginImporter.signerMatches(current, current, current))
+        assertFalse(PluginImporter.signerMatches(current, current + unrelatedSigner, setOf(signer)))
+    }
+
+    private fun validate(apk: PluginApkFacts?) = PluginImporter.validate(apk, host)
 }
