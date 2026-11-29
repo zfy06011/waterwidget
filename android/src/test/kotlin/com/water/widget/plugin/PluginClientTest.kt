@@ -286,7 +286,7 @@ class PluginClientTest {
 
         assertEquals(setOf(PACKAGE), registry.enabledPackages())
         assertEquals(
-            listOf(RegisteredPlugin("disabled", false), RegisteredPlugin(PACKAGE, true)),
+            listOf(RegisteredPlugin("disabled", false, trusted = true), RegisteredPlugin(PACKAGE, true, trusted = true)),
             registry.installedPlugins()
         )
         val update = withTimeout(WATCHDOG) { registry.observeEnabledCards(coreReady).first() }
@@ -312,7 +312,8 @@ class PluginClientTest {
                 imported.add(packageName)
             }
         },
-        discoverPackages = { plugins.keys }
+        discoverPackages = { plugins.keys },
+        isInstalledTrusted = { it in plugins }
     )
 
     private fun client(
