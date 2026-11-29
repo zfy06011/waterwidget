@@ -12,6 +12,7 @@ import 'glass_palette.dart';
 import 'motion_ui.dart';
 import 'native_effects.dart';
 import 'scroll_edge_blur.dart';
+import 'scroll_starfield.dart';
 export 'archive_design.dart';
 export 'motion_ui.dart';
 export 'loading_ui.dart' show ArchiveShelfSkeleton;
@@ -180,8 +181,13 @@ class Atmosphere extends StatelessWidget {
               : [ArchiveDesign.surface, ArchiveDesign.background],
         ),
       ),
-      child: NativeScrollEdgeGroup(
-        child: shareGlass ? NativeGlassGroup(child: background) : background,
+      child: ScrollReactiveStarfield(
+        enabled: !MediaQuery.disableAnimationsOf(context),
+        color: Theme.of(context).colorScheme.onSurface,
+        opacity: dark ? .14 : .075,
+        child: NativeScrollEdgeGroup(
+          child: shareGlass ? NativeGlassGroup(child: background) : background,
+        ),
       ),
     );
   }
