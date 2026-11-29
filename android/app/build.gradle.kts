@@ -76,6 +76,7 @@ android {
             java.directories += "../src/main/java"
             kotlin.directories += "../src/main/kotlin"
             res.directories += "../src/main/res"
+            aidl.srcDir("../../plugin-api/src/main/aidl")
         }
         getByName("test") {
             kotlin.directories += "../src/test/kotlin"
@@ -85,6 +86,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
     }
 
     packaging {
