@@ -115,6 +115,10 @@ class ShelfPreviewActivity : FlutterActivity() {
                 registry.setEnabled(id, call.argument<Boolean>("value") == true)
                 null
             }
+            "cancelTrust" -> {
+                registry.cancelPendingTrust()
+                result.success(null)
+            }
             "trust" -> async(result) {
                 val packageName = call.argument<String>("packageName") ?: error("缺少插件包名")
                 val signers = call.argument<List<String>>("signers")?.toSet().orEmpty()
