@@ -24,9 +24,48 @@ class PluginClientTest {
 
     @Test
     fun incompatibleProtocolSkipsFetch() = runBlocking {
-        val plugin = fakePlugin(version = { 2 }) { error("fetch must not run") }
+        val plugin = fakePlugin(version = { 99 }) { error("fetch must not run") }
 
         assertFailure(PluginFailure.PROTOCOL_INCOMPATIBLE, client(plugin).fetchCards(PACKAGE))
+    }
+
+    @Test
+    fun protocolV2StillSupportsOrdinaryCards() = runBlocking {
+        assertTrue(client(fakePlugin(version = { 2 }) { EMPTY }).fetchCards(PACKAGE) is PluginResult.Success)
+    }
+
+    @Test
+    fun selectedFileIsDeliveredOnlyAfterAuthorizationAndVersionCheck() = runBlocking {
+        val received = mutableListOf<ByteArray>()
+        val plugin = fakePlugin(version = { 2 }, importFile = { bytes, mime ->
+            assertEquals("text/plain", mime)
+            received.add(bytes)
+            TWO_CARDS
+        }) { error("ordinary fetch must not run") }
+        val client = client(plugin)
+        val bytes = byteArrayOf(1, 2, 3)
+        assertFailure(PluginFailure.PERMISSION_DENIED,
+            client.importSelectedFile(PACKAGE, bytes, "text/plain") { false })
+        assertTrue(received.isEmpty())
+        assertTrue(client.importSelectedFile(PACKAGE, bytes, "text/plain") { true } is PluginResult.Success)
+        assertEquals(bytes.toList(), received.single().toList())
+    }
+
+    @Test
+    fun legacyPluginNeverReceivesSelectedFile() = runBlocking {
+        val plugin = fakePlugin(importFile = { _, _ -> error("file must not be sent") }) {
+            error("fetch must not run")
+        }
+        assertFailure(PluginFailure.PROTOCOL_INCOMPATIBLE,
+            client(plugin).importSelectedFile(PACKAGE, byteArrayOf(1), "text/plain") { true })
+    }
+
+    @Test
+    fun oversizeFileNeverConnectsToPlugin() = runBlocking {
+        val client = PluginClient(PluginTransport { _, _ -> error("must not connect") })
+        assertFailure(PluginFailure.FILE_TOO_LARGE, client.importSelectedFile(
+            PACKAGE, ByteArray(PluginContract.MAX_SELECTED_FILE_BYTES + 1), "text/plain"
+        ) { true })
     }
 
     @Test
@@ -336,10 +375,12 @@ class PluginClientTest {
     private fun fakePlugin(
         binder: FakeBinder = FakeBinder(),
         version: () -> Int = { 1 },
+        importFile: (ByteArray, String) -> String = { _, _ -> error("unexpected file") },
         fetch: (String) -> String
     ): PluginBinder = object : PluginBinder(binder.handle) {
         override fun protocolVersion(): Int = version()
         override fun fetchCards(requestJson: String): String = fetch(requestJson)
+        override fun importSelectedFile(bytes: ByteArray, mimeType: String): String = importFile(bytes, mimeType)
     }
 
     private class FakeBinder {
