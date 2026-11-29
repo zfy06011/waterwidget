@@ -80,6 +80,7 @@ class PluginRegistry internal constructor(
             val listed = if (includeImported) installed + imported else installed
             listed.sorted().map { packageName ->
                 val descriptor = if (packageName in trusted) readDescriptor(packageName) else null
+                if (descriptor != null) syncCapabilityIdentity(packageName, descriptor)
                 val grants = descriptor?.let {
                     preferences.grantedCapabilities(packageName, it.signerIdentity)
                 }.orEmpty()
@@ -166,6 +167,7 @@ class PluginRegistry internal constructor(
         require(packageName in discoverPackages()) { "请先安装插件" }
         require(isInstalledTrusted(packageName)) { "插件签名未获信任" }
         val descriptor = requireNotNull(readDescriptor(packageName)) { "无法读取插件身份资料" }
+        syncCapabilityIdentity(packageName, descriptor)
         require(capability in descriptor.requestedCapabilities) { "插件未声明此能力" }
         val definition = PluginCapabilities.definition(capability)
         if (granted) require(definition.grantable) { "此能力属于禁止授权范围" }
@@ -177,6 +179,7 @@ class PluginRegistry internal constructor(
         withContext(Dispatchers.IO) {
             if (packageName !in discoverPackages() || !isInstalledTrusted(packageName)) return@withContext false
             val descriptor = readDescriptor(packageName) ?: return@withContext false
+            syncCapabilityIdentity(packageName, descriptor)
             if (capability !in descriptor.requestedCapabilities) return@withContext false
             if (!PluginCapabilities.definition(capability).grantable) return@withContext false
             capability in preferences.grantedCapabilities(packageName, descriptor.signerIdentity)
@@ -185,6 +188,13 @@ class PluginRegistry internal constructor(
     internal suspend fun requireCapability(packageName: String, capability: String) {
         if (!hasCapability(packageName, capability)) {
             throw SecurityException("插件未获宿主能力授权：$capability")
+        }
+    }
+
+    private fun syncCapabilityIdentity(packageName: String, descriptor: PluginDescriptor) {
+        if (preferences.capabilitySignerIdentity(packageName) != descriptor.signerIdentity) {
+            preferences.clearCapabilityGrants(packageName)
+            preferences.setCapabilitySignerIdentity(packageName, descriptor.signerIdentity)
         }
     }
 
@@ -244,6 +254,8 @@ internal interface PluginPreferences {
         granted: Boolean
     ) = Unit
     fun clearCapabilityGrants(packageName: String) = Unit
+    fun capabilitySignerIdentity(packageName: String): String? = null
+    fun setCapabilitySignerIdentity(packageName: String, signerIdentity: String) = Unit
 }
 
 private class AndroidPluginPreferences(context: Context) : PluginPreferences {
@@ -302,6 +314,18 @@ private class AndroidPluginPreferences(context: Context) : PluginPreferences {
         val prefix = "capability_grants:$packageName:"
         val editor = preferences.edit()
         preferences.all.keys.filter { it.startsWith(prefix) }.forEach(editor::remove)
+        editor.remove("capability_identity:$packageName")
         check(editor.commit()) { "无法清理插件能力授权记录" }
+    }
+
+    override fun capabilitySignerIdentity(packageName: String): String? =
+        preferences.getString("capability_identity:$packageName", null)
+
+    override fun setCapabilitySignerIdentity(packageName: String, signerIdentity: String) {
+        check(
+            preferences.edit()
+                .putString("capability_identity:$packageName", signerIdentity)
+                .commit()
+        ) { "无法保存插件权限身份记录" }
     }
 }
