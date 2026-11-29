@@ -81,6 +81,7 @@ class _ScrollReactiveStarfieldState extends State<ScrollReactiveStarfield>
         }
       }
     } else if (notification is ScrollEndNotification) {
+      _lastScrollMicros = null;
       _simulation.release();
     }
     return false;
