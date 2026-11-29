@@ -171,6 +171,17 @@ class CatalogController extends ChangeNotifier {
     await refreshExtensions();
   }
 
+  Future<List<ArchiveFeature>?> selectPluginFile(String id) async {
+    final rows = await channel.invokeListMethod<Object?>(
+      'selectPluginFile', {'id': id},
+    );
+    if (rows == null) return null;
+    return [
+      for (final row in rows)
+        ArchiveFeature.fromMap(row as Map<Object?, Object?>),
+    ];
+  }
+
   Future<Map<String, Object?>?> importFile() async {
     final result = await channel.invokeMapMethod<Object?, Object?>('import');
     await refreshExtensions();
