@@ -30,7 +30,7 @@ enum class PluginFailure {
 internal object PluginContract {
     const val VERSION = 1
     const val BIND_ACTION = "com.water.widget.plugin.ACTION_PLUGIN"
-    const val DESCRIPTOR = "com.water.widget.plugin.IPluginService"
+    val DESCRIPTOR: String = IPluginService::class.java.name
     private const val MAX_RESPONSE_BYTES = 64 * 1024
     private const val MAX_COMPONENTS = 20
     private const val MAX_DEPTH = 4
