@@ -55,7 +55,7 @@ Android 16 起，网页型 NFC 标签会由系统按网页链接处理。应用�
 
 ## 构建
 
-项目采用 Gradle Kotlin DSL、Gradle 9.5、AGP 8.11.1、JDK 21、Kotlin 2.4 和 Jetpack Compose。立体书架变体通过 add-to-app 接入 Flutter 3.47.7。构建使用 Android SDK 37，目标版本为 API 35。源码通过 Gradle `sourceSets` 直接使用仓库根目录的 `src/main` 和 `src/test`。
+项目采用 Gradle Kotlin DSL、Gradle 9.5、AGP 8.11.1、JDK 21、Kotlin 2.4 和 Jetpack Compose。立体书架变体通过 add-to-app 接入 Flutter 3.47.7。当前 compileSdk 为 Android API 36，targetSdk 为 API 35；AGP 8.11.1 与 API 36 的兼容性匹配。源码通过 Gradle `sourceSets` 直接使用仓库根目录的 `src/main` 和 `src/test`。插件宿主与独立插件 APK 共用仓库根目录 `plugin-api/src/main/aidl` 中的 AIDL 接口。
 
 ### 配置参数
 
@@ -123,7 +123,7 @@ icacls "C:\path\to\jdk\bin\java.exe" | Select-String "Mandatory Label"
 
 | 项 | 约束 |
 |---|---|
-| AGP | **必须 8.x**（实测 8.11.1 可用）。AGP 9.x 下 Flutter Gradle 插件在配置阶段抛 `NullPointerException`，因为 `forceNdkDownload()` 仍在查找已被 AGP 9 移除的旧 `BaseExtension`。官方文档亦明示尚不支持 AGP 9。 |
+| AGP | 当前固定为 **8.11.1**，与 API 36 配套。AGP 9 需要迁移到内置 Kotlin 并验证 Flutter add-to-app 与旧 DSL 兼容性；Flutter 3.47.7 已提供相关迁移支持，但本仓库尚未完成该迁移，因此本次不直接升级 AGP 9。 |
 | `gradle.properties` | 退到 AGP 8 后**无需任何额外标志**。不要再加 `android.newDsl=false`（那是 AGP 9 的绕过手段）；**更不要**加 `android.builtInKotlin=false`，它会移除 AGP 9 的内置 Kotlin 扩展，导致本工程 `app/build.gradle.kts` 里的 `jvmToolchain(21)` 变成 `Unresolved reference`。 |
 | Build Tools | AGP 8 默认要 35.0.0。若本机只有更高版本，显式指定 `buildToolsVersion`，不要靠伪造 `source.properties` 冒充（AGP 会按 `Pkg.Revision` 校验并报"位置不一致"）。 |
 
