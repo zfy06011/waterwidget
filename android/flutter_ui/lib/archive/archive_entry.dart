@@ -9,6 +9,9 @@ class ShelfEntry {
     this.code = 'WW',
     this.features = const [],
     this.enabled = true,
+    this.versionName,
+    this.category,
+    this.declaredProtocol,
   });
 
   final String id;
@@ -18,6 +21,9 @@ class ShelfEntry {
   final String code;
   final List<ArchiveFeature> features;
   final bool enabled;
+  final String? versionName;
+  final String? category;
+  final int? declaredProtocol;
 
   factory ShelfEntry.fromMap(Map<Object?, Object?> data) => ShelfEntry(
     id: data['id'] as String,
@@ -26,6 +32,9 @@ class ShelfEntry {
     status: data['status'] as String,
     code: data['code'] as String,
     enabled: data['enabled'] as bool? ?? true,
+    versionName: data['versionName'] as String?,
+    category: data['category'] as String?,
+    declaredProtocol: data['declaredProtocol'] as int?,
     features: [
       for (final item in data['features'] as List? ?? const [])
         ArchiveFeature.fromMap(item as Map<Object?, Object?>),
