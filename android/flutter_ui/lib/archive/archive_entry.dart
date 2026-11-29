@@ -12,6 +12,7 @@ class ShelfEntry {
     this.versionName,
     this.category,
     this.declaredProtocol,
+    this.capabilities = const [],
   });
 
   final String id;
@@ -24,6 +25,7 @@ class ShelfEntry {
   final String? versionName;
   final String? category;
   final int? declaredProtocol;
+  final List<ArchiveCapability> capabilities;
 
   factory ShelfEntry.fromMap(Map<Object?, Object?> data) => ShelfEntry(
     id: data['id'] as String,
@@ -35,6 +37,10 @@ class ShelfEntry {
     versionName: data['versionName'] as String?,
     category: data['category'] as String?,
     declaredProtocol: data['declaredProtocol'] as int?,
+    capabilities: [
+      for (final item in data['capabilities'] as List? ?? const [])
+        ArchiveCapability.fromMap(item as Map<Object?, Object?>),
+    ],
     features: [
       for (final item in data['features'] as List? ?? const [])
         ArchiveFeature.fromMap(item as Map<Object?, Object?>),
@@ -53,4 +59,34 @@ class ArchiveFeature {
     data['title'] as String,
     data['description'] as String? ?? '',
   );
+}
+
+/// A host-mediated capability requested by a plugin. Unknown and restricted entries
+/// are shown as blocked; declarations never grant permissions on their own.
+class ArchiveCapability {
+  const ArchiveCapability({
+    required this.id,
+    required this.title,
+    required this.description,
+    required this.risk,
+    required this.granted,
+    required this.grantable,
+  });
+
+  final String id;
+  final String title;
+  final String description;
+  final String risk;
+  final bool granted;
+  final bool grantable;
+
+  factory ArchiveCapability.fromMap(Map<Object?, Object?> data) =>
+      ArchiveCapability(
+        id: data['id'] as String,
+        title: data['title'] as String,
+        description: data['description'] as String? ?? '',
+        risk: data['risk'] as String? ?? '未知',
+        granted: data['granted'] as bool? ?? false,
+        grantable: data['grantable'] as bool? ?? false,
+      );
 }
