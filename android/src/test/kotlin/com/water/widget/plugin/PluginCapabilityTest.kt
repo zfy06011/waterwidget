@@ -1,0 +1,122 @@
+package com.water.widget.plugin
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PluginCapabilityTest {
+    private val packageName = "com.water.widget.plugin.sample"
+    private val signer = "a".repeat(64)
+    private val identity = PluginCapabilities.signerIdentity(setOf(signer))!!
+
+    @Test
+    fun parsesOnlyBoundedUniqueCapabilityIds() {
+        assertEquals(
+            listOf("host.network.request", "host.notifications.local"),
+            PluginCapabilities.parse(" host.network.request,host.notifications.local,host.network.request ")
+        )
+        assertTrue(PluginCapabilities.parse("bad id,UPPERCASE").isEmpty())
+        assertTrue(PluginCapabilities.parse("x".repeat(1_025)).isEmpty())
+    }
+
+    @Test
+    fun unknownAndSensitiveCapabilitiesAreNeverGrantable() {
+        assertFalse(PluginCapabilities.definition("unknown.capability").grantable)
+        assertFalse(PluginCapabilities.definition("device.door.unlock").grantable)
+        assertFalse(PluginCapabilities.definition("payment.execute").grantable)
+        assertTrue(PluginCapabilities.definition("host.storage.selected.read").grantable)
+    }
+
+    @Test
+    fun requestedCapabilitiesAreDeniedUntilExplicitlyGrantedAndCanBeRevoked() = runBlocking {
+        val preferences = FakePreferences()
+        val registry = registry(preferences)
+
+        assertFalse(registry.hasCapability(packageName, "host.network.request"))
+        registry.setCapabilityGranted(packageName, "host.network.request", true)
+        assertTrue(registry.hasCapability(packageName, "host.network.request"))
+        registry.setCapabilityGranted(packageName, "host.network.request", false)
+        assertFalse(registry.hasCapability(packageName, "host.network.request"))
+    }
+
+    @Test
+    fun undeclaredAndRestrictedCapabilitiesCannotBeGranted() = runBlocking {
+        val registry = registry(FakePreferences())
+
+        expectRejected { registry.setCapabilityGranted(packageName, "host.clipboard.read", true) }
+        expectRejected { registry.setCapabilityGranted(packageName, "device.door.unlock", true) }
+        assertFalse(registry.hasCapability(packageName, "device.door.unlock"))
+    }
+
+    @Test
+    fun grantsAreBoundToTheCurrentSignerIdentity() = runBlocking {
+        val preferences = FakePreferences()
+        val registry = registry(preferences)
+        registry.setCapabilityGranted(packageName, "host.network.request", true)
+        assertTrue(registry.hasCapability(packageName, "host.network.request"))
+
+        val replaced = registry(preferences, signerIdentity = PluginCapabilities.signerIdentity(setOf("b".repeat(64)))!!)
+        assertFalse(replaced.hasCapability(packageName, "host.network.request"))
+    }
+
+    private fun registry(
+        preferences: FakePreferences,
+        signerIdentity: String = identity
+    ) = PluginRegistry(
+        client = PluginClient(PluginTransport { _, _ -> error("Binder must not be called in this test") }),
+        preferences = preferences,
+        discoverPackages = { setOf(packageName) },
+        isInstalledTrusted = { true },
+        readDescriptor = {
+            PluginDescriptor(
+                id = packageName,
+                title = "Sample",
+                versionName = "1.0",
+                versionCode = 1,
+                category = "tools",
+                declaredProtocol = 1,
+                signerIdentity = signerIdentity,
+                requestedCapabilities = listOf(
+                    "host.network.request",
+                    "host.storage.selected.read",
+                    "device.door.unlock"
+                )
+            )
+        }
+    )
+
+    private suspend fun expectRejected(action: suspend () -> Unit) {
+        try {
+            action()
+            throw AssertionError("Expected capability request to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected.
+        }
+    }
+
+    private class FakePreferences : PluginPreferences {
+        private val grants = mutableMapOf<Pair<String, String>, Set<String>>()
+        override fun enabledPackages() = emptySet<String>()
+        override fun setEnabled(packageName: String, enabled: Boolean) = Unit
+        override fun importedPackages() = setOf(packageName)
+        override fun addImportedPackage(packageName: String) = Unit
+        override fun grantedCapabilities(packageName: String, signerIdentity: String) =
+            grants[packageName to signerIdentity].orEmpty()
+        override fun setCapabilityGranted(
+            packageName: String,
+            signerIdentity: String,
+            capability: String,
+            granted: Boolean
+        ) {
+            val key = packageName to signerIdentity
+            val current = grants[key].orEmpty()
+            val next = if (granted) current + capability else current - capability
+            if (next.isEmpty()) grants.remove(key) else grants[key] = next
+        }
+        override fun clearCapabilityGrants(packageName: String) {
+            grants.keys.filter { it.first == packageName }.forEach(grants::remove)
+        }
+    }
+}
