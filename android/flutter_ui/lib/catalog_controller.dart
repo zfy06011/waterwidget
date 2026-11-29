@@ -164,6 +164,8 @@ class CatalogController extends ChangeNotifier {
     return result?.map((key, value) => MapEntry(key.toString(), value));
   }
 
+  Future<void> cancelPluginTrust() => channel.invokeMethod<void>('cancelTrust');
+
   Future<String?> confirmPluginTrust(String packageName, List<String> signers) async {
     final message = await channel.invokeMethod<String>('trust', {
       'packageName': packageName,
