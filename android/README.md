@@ -83,13 +83,13 @@ cp secrets.properties.example secrets.properties
 
 ```bash
 # JVM 单元测试
-./gradlew testDebugUnitTest
+bash ./gradlew testDebugUnitTest
 
 # Debug APK
-./gradlew assembleDebug
+bash ./gradlew assembleDebug
 
 # 正式 Release（需设置签名环境变量）
-./gradlew assembleRelease
+bash ./gradlew assembleRelease
 
 ```
 
