@@ -102,7 +102,7 @@ internal fun rememberDashboardPlugins(registry: PluginRegistry, coreRendered: De
     }
 
     val onImport: (Uri) -> Unit = { uri ->
-        if (!importing) {
+        if (!importing && !trusting && pendingTrust == null) {
             importing = true
             importFailure = null
             scope.launch {
@@ -151,7 +151,7 @@ internal fun rememberDashboardPlugins(registry: PluginRegistry, coreRendered: De
         trusting = trusting,
         onImport = onImport,
         onTrustConfirm = onTrustConfirm,
-        onTrustCancel = { if (!trusting) pendingTrust = null },
+        onTrustCancel = { if (!trusting) { registry.cancelPendingTrust(); pendingTrust = null } },
         onEnabledChange = { packageName, enabled ->
         if (packageName !in saving) {
             saving.add(packageName)
