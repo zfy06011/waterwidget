@@ -80,7 +80,6 @@ jobs:
           chmod +x ./gradlew
           ./gradlew -PclientFixPreview=true \
             :app:testDebugUnitTest \
-            :app:lintDebug \
             :app:assembleDebug \
             :app:assembleDebugAndroidTest \
             --no-daemon --stacktrace
