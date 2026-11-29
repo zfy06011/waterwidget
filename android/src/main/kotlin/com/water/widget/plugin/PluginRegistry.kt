@@ -2,7 +2,6 @@ package com.water.widget.plugin
 
 import android.content.Context
 import android.net.Uri
-import com.water.widget.BuildConfig
 import kotlin.time.TimeSource
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -11,21 +10,39 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-data class RegisteredPlugin(val packageName: String, val enabled: Boolean, val installed: Boolean = true)
+data class RegisteredPlugin(
+    val packageName: String,
+    val enabled: Boolean,
+    val installed: Boolean = true,
+    val trusted: Boolean = false
+)
 
 data class PluginCardUpdate(val packageName: String, val result: PluginResult)
 
 class PluginRegistry internal constructor(
     private val client: PluginClient,
     private val preferences: PluginPreferences,
-    private val discoverPackages: () -> Set<String>
+    private val discoverPackages: () -> Set<String>,
+    private val isInstalledTrusted: (String) -> Boolean = { false }
 ) {
     constructor(context: Context) : this(
-        PluginClient(context),
-        AndroidPluginPreferences(context.applicationContext),
+        context.applicationContext,
+        AndroidPluginPreferences(context.applicationContext)
+    )
+
+    private constructor(context: Context, preferences: AndroidPluginPreferences) : this(
+        PluginClient(AndroidPluginTransport(context, preferences::trustedSigners)),
+        preferences,
         {
-            AndroidPluginTransport.services(context.applicationContext)
+            AndroidPluginTransport.services(context)
                 .mapTo(mutableSetOf()) { it.packageName }
+        },
+        { packageName ->
+            AndroidPluginTransport.isTrustedInstalled(
+                context,
+                packageName,
+                preferences.trustedSigners(packageName)
+            )
         }
     )
 
@@ -33,33 +50,75 @@ class PluginRegistry internal constructor(
 
     internal suspend fun listedPlugins(): List<RegisteredPlugin> = readPlugins(includeImported = true)
 
-    private suspend fun readPlugins(includeImported: Boolean): List<RegisteredPlugin> = withContext(Dispatchers.IO) {
-        val enabled = preferences.enabledPackages()
-        val installed = discoverPackages()
-        val listed = if (includeImported) installed + preferences.importedPackages() else installed
-        listed.sorted().map { RegisteredPlugin(it, it in enabled, it in installed) }
-    }
-
-    internal suspend fun importPlugin(context: Context, uri: Uri): PluginImportResult = withContext(Dispatchers.IO) {
-        val apk = AndroidPluginApkReader.read(context, uri)
-        val trusted = if (BuildConfig.DEBUG) PluginImporter.PREVIEW_TRUSTED_CERTIFICATES else emptySet()
-        synchronized(importLock) {
-            val result = PluginImporter.validate(
-                apk,
-                context.packageName,
-                preferences.importedPackages() + preferences.enabledPackages(),
-                trusted
-            )
-            if (result is PluginImportResult.Accepted) preferences.addImportedPackage(result.packageName)
-            result
+    private suspend fun readPlugins(includeImported: Boolean): List<RegisteredPlugin> =
+        withContext(Dispatchers.IO) {
+            val enabled = preferences.enabledPackages()
+            val installed = discoverPackages()
+            val trusted = installed.filterTo(mutableSetOf()) { packageName ->
+                runCatching { isInstalledTrusted(packageName) }.getOrDefault(false)
+            }
+            // A package whose signer changed without a verified Android rotation lineage must
+            // not remain enabled from a previous installation.
+            val revoked = enabled.intersect(installed) - trusted
+            revoked.forEach { preferences.setEnabled(it, false) }
+            val active = enabled - revoked
+            val listed = if (includeImported) installed + preferences.importedPackages() else installed
+            listed.sorted().map { packageName ->
+                RegisteredPlugin(
+                    packageName = packageName,
+                    enabled = packageName in active && packageName in trusted,
+                    installed = packageName in installed,
+                    trusted = packageName in trusted
+                )
+            }
         }
-    }
+
+    internal suspend fun importPlugin(context: Context, uri: Uri): PluginImportResult =
+        withContext(Dispatchers.IO) {
+            val apk = AndroidPluginApkReader.read(context, uri)
+                ?: return@withContext PluginImportResult.Rejected("无法读取有效的 APK 文件")
+            synchronized(importLock) {
+                when (val result = PluginImporter.validate(apk, context.packageName)) {
+                    is PluginImportResult.NeedsTrust -> {
+                        val existing = preferences.trustedSigners(result.packageName)
+                        if (PluginImporter.signerMatches(
+                                apk.signerCertificateSha256,
+                                apk.signingCertificateHistorySha256,
+                                existing
+                            )
+                        ) {
+                            preferences.addImportedPackage(result.packageName)
+                            PluginImportResult.Accepted(result.packageName)
+                        } else {
+                            result.copy(previouslyTrusted = existing.isNotEmpty())
+                        }
+                    }
+                    else -> result
+                }
+            }
+        }
+
+    internal suspend fun confirmPluginTrust(packageName: String, signerCertificateSha256: Set<String>) =
+        withContext(Dispatchers.IO) {
+            require(PluginImporter.isPluginPackage(packageName)) { "包名不符合插件命名规则" }
+            require(PluginImporter.isValidSignerSet(signerCertificateSha256)) { "插件签名指纹无效" }
+            synchronized(importLock) {
+                preferences.setTrustedSigners(packageName, signerCertificateSha256)
+                preferences.addImportedPackage(packageName)
+            }
+        }
 
     suspend fun enabledPackages(): Set<String> =
         withContext(Dispatchers.IO) { preferences.enabledPackages() }
 
     suspend fun setEnabled(packageName: String, enabled: Boolean) {
-        withContext(Dispatchers.IO) { preferences.setEnabled(packageName, enabled) }
+        withContext(Dispatchers.IO) {
+            if (enabled) {
+                require(packageName in discoverPackages()) { "请先安装插件" }
+                require(isInstalledTrusted(packageName)) { "插件签名未获信任，请重新导入并确认签名" }
+            }
+            preferences.setEnabled(packageName, enabled)
+        }
     }
 
     suspend fun fetchCards(packageName: String, requestJson: String = "{}"): PluginResult =
@@ -98,6 +157,8 @@ internal interface PluginPreferences {
     fun setEnabled(packageName: String, enabled: Boolean)
     fun importedPackages(): Set<String>
     fun addImportedPackage(packageName: String)
+    fun trustedSigners(packageName: String): Set<String> = emptySet()
+    fun setTrustedSigners(packageName: String, signers: Set<String>) = Unit
 }
 
 private class AndroidPluginPreferences(context: Context) : PluginPreferences {
@@ -119,5 +180,16 @@ private class AndroidPluginPreferences(context: Context) : PluginPreferences {
 
     override fun addImportedPackage(packageName: String) {
         preferences.edit().putStringSet("imported_packages", importedPackages() + packageName).apply()
+    }
+
+    override fun trustedSigners(packageName: String): Set<String> =
+        preferences.getStringSet("trusted_signers:$packageName", null).orEmpty().toSet()
+
+    override fun setTrustedSigners(packageName: String, signers: Set<String>) {
+        check(
+            preferences.edit()
+                .putStringSet("trusted_signers:$packageName", signers.toSet())
+                .commit()
+        ) { "无法保存插件签名信任记录" }
     }
 }
