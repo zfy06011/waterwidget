@@ -85,6 +85,16 @@ class ShelfPreviewActivity : FlutterActivity() {
                         "versionCode" to descriptor?.versionCode,
                         "category" to descriptor?.category,
                         "declaredProtocol" to descriptor?.declaredProtocol,
+                        "capabilities" to plugin.capabilities.map { capability ->
+                            mapOf(
+                                "id" to capability.id,
+                                "title" to capability.title,
+                                "description" to capability.description,
+                                "risk" to capability.risk,
+                                "granted" to capability.granted,
+                                "grantable" to capability.grantable
+                            )
+                        },
                         "status" to when {
                             !plugin.installed -> "待安装"
                             !plugin.trusted -> "未信任"
@@ -119,6 +129,13 @@ class ShelfPreviewActivity : FlutterActivity() {
             "cancelTrust" -> {
                 registry.cancelPendingTrust()
                 result.success(null)
+            }
+            "setCapability" -> async(result) {
+                val packageName = call.argument<String>("id") ?: error("缺少插件标识")
+                val capability = call.argument<String>("capability") ?: error("缺少能力标识")
+                val granted = call.argument<Boolean>("granted") == true
+                registry.setCapabilityGranted(packageName, capability, granted)
+                null
             }
             "trust" -> async(result) {
                 val packageName = call.argument<String>("packageName") ?: error("缺少插件包名")
