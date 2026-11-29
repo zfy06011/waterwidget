@@ -275,7 +275,14 @@ internal class GattSession(private val link: GattLinkImpl) : BluetoothGattCallba
 
             newState == BluetoothProfile.STATE_CONNECTED -> {
                 // 先协商 MTU，再发现服务。协商失败时仍可按默认 MTU 工作。
-                val requested = runCatching { g.requestMtu(PREFERRED_MTU) }.getOrDefault(false)
+                val requested = try {
+                    g.requestMtu(PREFERRED_MTU)
+                } catch (_: SecurityException) {
+                    fail("蓝牙连接权限已撤销")
+                    return
+                } catch (_: RuntimeException) {
+                    false
+                }
                 android.util.Log.i(TAG, "请求 MTU=$PREFERRED_MTU accepted=$requested")
                 if (!requested) discover(g)
             }
@@ -289,7 +296,11 @@ internal class GattSession(private val link: GattLinkImpl) : BluetoothGattCallba
     }
 
     private fun discover(g: BluetoothGatt) {
-        if (!runCatching { g.discoverServices() }.getOrDefault(false)) {
+        try {
+            if (!g.discoverServices()) fail("系统拒绝发现 GATT 服务")
+        } catch (_: SecurityException) {
+            fail("蓝牙连接权限已撤销")
+        } catch (_: RuntimeException) {
             fail("系统拒绝发现 GATT 服务")
         }
     }
@@ -302,7 +313,13 @@ internal class GattSession(private val link: GattLinkImpl) : BluetoothGattCallba
         }
         var write: BluetoothGattCharacteristic? = null
         var notify: BluetoothGattCharacteristic? = null
-        for (service in g.services.orEmpty()) {
+        val services = try {
+            g.services.orEmpty()
+        } catch (_: SecurityException) {
+            fail("蓝牙连接权限已撤销")
+            return
+        }
+        for (service in services) {
             if (write == null) write = service.getCharacteristic(DoorGatt.WRITE)
             if (notify == null) notify = service.getCharacteristic(DoorGatt.NOTIFY)
         }
