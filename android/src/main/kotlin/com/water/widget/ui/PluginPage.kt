@@ -397,6 +397,8 @@ private fun PluginContentCard(title: String, body: String, error: Boolean = fals
 }
 
 internal fun PluginFailure.description(): String = when (this) {
+    PluginFailure.PERMISSION_DENIED -> "插件未获文件授权或身份已变化"
+    PluginFailure.FILE_TOO_LARGE -> "所选文件超过 128 KiB 上限"
     PluginFailure.NOT_INSTALLED -> "插件已卸载"
     PluginFailure.UNTRUSTED -> "插件签名未获信任，请重新导入并确认"
     PluginFailure.PROTOCOL_INCOMPATIBLE -> "插件协议版本不兼容"
