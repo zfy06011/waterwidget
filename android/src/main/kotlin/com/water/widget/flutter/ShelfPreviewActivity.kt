@@ -84,8 +84,13 @@ class ShelfPreviewActivity : FlutterActivity() {
                         }.getOrDefault(plugin.packageName)
                     }
                     mapOf("id" to plugin.packageName, "title" to label, "publisher" to plugin.packageName,
-                        "status" to when { !plugin.installed -> "待安装"; plugin.enabled -> "已启用"; else -> "已停用" },
-                        "enabled" to (plugin.enabled && plugin.installed), "code" to "EXT")
+                        "status" to when {
+                            !plugin.installed -> "待安装"
+                            !plugin.trusted -> "未信任"
+                            plugin.enabled -> "已启用"
+                            else -> "已停用"
+                        },
+                        "enabled" to (plugin.enabled && plugin.installed && plugin.trusted), "code" to "EXT")
                 }
             }
             "favorites" -> {
@@ -104,9 +109,17 @@ class ShelfPreviewActivity : FlutterActivity() {
             }
             "enable" -> async(result) {
                 val id = call.argument<String>("id") ?: error("缺少插件标识")
-                require(registry.installedPlugins().any { it.packageName == id }) { "请先安装插件" }
+                require(registry.installedPlugins().any { it.packageName == id && it.trusted }) {
+                    "请先安装插件，并导入 APK 确认签名信任"
+                }
                 registry.setEnabled(id, call.argument<Boolean>("value") == true)
                 null
+            }
+            "trust" -> async(result) {
+                val packageName = call.argument<String>("packageName") ?: error("缺少插件包名")
+                val signers = call.argument<List<String>>("signers")?.toSet().orEmpty()
+                registry.confirmPluginTrust(packageName, signers)
+                "已信任并登记插件，请通过系统安装后启用"
             }
             "watch" -> {
                 watch?.cancel()
@@ -183,7 +196,16 @@ class ShelfPreviewActivity : FlutterActivity() {
         if (resultCode != RESULT_OK || uri == null) { reply.success(null); return }
         async(reply) {
             when (val r = registry.importPlugin(this, uri)) {
-                is PluginImportResult.Accepted -> "已登记插件，请通过系统安装后启用"
+                is PluginImportResult.Accepted -> mapOf(
+                    "status" to "accepted",
+                    "message" to "插件已登记，请通过系统安装后启用"
+                )
+                is PluginImportResult.NeedsTrust -> mapOf(
+                    "status" to "needsTrust",
+                    "packageName" to r.packageName,
+                    "signers" to r.signerCertificateSha256.sorted(),
+                    "previouslyTrusted" to r.previouslyTrusted
+                )
                 is PluginImportResult.Rejected -> throw IllegalArgumentException(r.reason)
             }
         }
