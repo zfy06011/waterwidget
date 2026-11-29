@@ -17,6 +17,8 @@ sealed interface PluginResult {
 
 enum class PluginFailure {
     NOT_INSTALLED,
+    PERMISSION_DENIED,
+    FILE_TOO_LARGE,
     UNTRUSTED,
     PROTOCOL_INCOMPATIBLE,
     TIMEOUT,
@@ -29,6 +31,8 @@ enum class PluginFailure {
 
 internal object PluginContract {
     const val VERSION = 1
+    const val FILE_VERSION = 2
+    const val MAX_SELECTED_FILE_BYTES = 128 * 1024
     const val BIND_ACTION = "com.water.widget.plugin.ACTION_PLUGIN"
     val DESCRIPTOR: String = IPluginService::class.java.name
     private const val MAX_RESPONSE_BYTES = 64 * 1024
