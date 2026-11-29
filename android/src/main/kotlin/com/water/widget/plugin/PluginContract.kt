@@ -17,6 +17,7 @@ sealed interface PluginResult {
 
 enum class PluginFailure {
     NOT_INSTALLED,
+    UNTRUSTED,
     PROTOCOL_INCOMPATIBLE,
     TIMEOUT,
     RESPONSE_TOO_LARGE,
