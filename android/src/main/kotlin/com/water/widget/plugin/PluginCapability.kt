@@ -9,7 +9,7 @@ internal data class PluginCapabilityDefinition(
     val grantable: Boolean
 )
 
-internal data class PluginCapabilityState(
+data class PluginCapabilityState(
     val id: String,
     val title: String,
     val description: String,
