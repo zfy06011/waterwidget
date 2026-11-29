@@ -191,6 +191,48 @@ class PluginRegistry internal constructor(
             capability in preferences.grantedCapabilities(packageName, descriptor.signerIdentity)
         }
 
+    /** A file picker session is tied to one enabled, trusted installation. */
+    internal suspend fun selectedFileTarget(packageName: String): SelectedFileTarget? =
+        withContext(Dispatchers.IO) {
+            synchronized(importLock) {
+                if (packageName !in preferences.enabledPackages() ||
+                    packageName !in discoverPackages() || !isInstalledTrusted(packageName)
+                ) return@synchronized null
+                val descriptor = readDescriptor(packageName) ?: return@synchronized null
+                if (descriptor.id != packageName ||
+                    descriptor.declaredProtocol != PluginContract.FILE_VERSION ||
+                    SelectedPluginFile.CAPABILITY !in descriptor.requestedCapabilities ||
+                    !PluginImporter.signerMatches(
+                        descriptor.currentSigners,
+                        descriptor.signingHistory,
+                        preferences.trustedSigners(packageName)
+                    )
+                ) return@synchronized null
+                syncCapabilityIdentity(packageName, descriptor)
+                if (SelectedPluginFile.CAPABILITY !in preferences.grantedCapabilities(
+                        packageName, descriptor.signerIdentity
+                    )
+                ) return@synchronized null
+                SelectedFileTarget(
+                    packageName, descriptor.signerIdentity, descriptor.versionCode,
+                    descriptor.installTime, descriptor.updateTime
+                )
+            }
+        }
+
+    internal suspend fun importSelectedFile(
+        target: SelectedFileTarget,
+        bytes: ByteArray,
+        mimeType: String
+    ): PluginResult {
+        if (selectedFileTarget(target.packageName) != target) {
+            return PluginResult.Failure(PluginFailure.PERMISSION_DENIED)
+        }
+        return client.importSelectedFile(
+            target.packageName, bytes, SelectedPluginFile.safeMimeType(mimeType)
+        ) { selectedFileTarget(target.packageName) == target }
+    }
+
     internal suspend fun requireCapability(packageName: String, capability: String) {
         if (!hasCapability(packageName, capability)) {
             throw SecurityException("插件未获宿主能力授权：$capability")
