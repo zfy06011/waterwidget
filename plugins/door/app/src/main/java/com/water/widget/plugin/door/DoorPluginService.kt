@@ -10,6 +10,8 @@ class DoorPluginService : Service() {
         override fun protocolVersion(): Int = 1
 
         override fun fetchCards(requestJson: String?): String = DoorPreview.fetchCards()
+        override fun importSelectedFile(data: ByteArray?, mimeType: String?): String =
+            throw UnsupportedOperationException("This v1 plugin does not accept files")
     }
 
     override fun onBind(intent: Intent): IBinder = binder
