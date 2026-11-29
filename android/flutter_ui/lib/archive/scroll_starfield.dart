@@ -278,7 +278,7 @@ class _StarfieldPainter extends CustomPainter {
         particle.x * size.width,
         particle.y * size.height,
       );
-      final alpha = (opacity * (.42 + depth * .58)).clamp(0.0, .22);
+      final alpha = (opacity * (.42 + depth * .58)).clamp(0.0, .22).toDouble();
       final radius = particle.radius * (.62 + depth * .68);
 
       if (speed > .16) {
