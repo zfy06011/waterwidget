@@ -190,7 +190,7 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/waterwidget-release.jks"
           keytool -list -v -keystore "$RUNNER_TEMP/waterwidget-release.jks" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" | grep "SHA256:"
           apk_path="app/build/outputs/apk/release/app-release.apk"
-          signer_output="$ANDROID_HOME/build-tools/36.0.0/apksigner verify --verbose --print-certs "$apk_path")"
+          signer_output="$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk_path")"
           printf '%s\n' "$signer_output"
           actual_cert_sha256="$(printf '%s\n' "$signer_output" | awk -F': ' '/Signer #1 certificate SHA-256 digest/ {print $2; exit}')"
           test "$actual_cert_sha256" = "$EXPECTED_RELEASE_CERT_SHA256"
