@@ -53,6 +53,7 @@ internal class DashboardPlugins(
     val results: Map<String, PluginResult>,
     val saving: List<String>,
     val saveFailures: List<String>,
+    val savingCapabilities: List<String>,
     val importing: Boolean,
     val importFailure: String?,
     val pendingTrust: PluginImportResult.NeedsTrust?,
@@ -60,7 +61,8 @@ internal class DashboardPlugins(
     val onImport: (Uri) -> Unit,
     val onTrustConfirm: (PluginImportResult.NeedsTrust) -> Unit,
     val onTrustCancel: () -> Unit,
-    val onEnabledChange: (String, Boolean) -> Unit
+    val onEnabledChange: (String, Boolean) -> Unit,
+    val onCapabilityChange: (String, String, Boolean) -> Unit
 )
 
 @Composable
@@ -75,6 +77,7 @@ internal fun rememberDashboardPlugins(registry: PluginRegistry, coreRendered: De
     val results = remember(registry) { mutableStateMapOf<String, PluginResult>() }
     val saving = remember(registry) { mutableStateListOf<String>() }
     val saveFailures = remember(registry) { mutableStateListOf<String>() }
+    val savingCapabilities = remember(registry) { mutableStateListOf<String>() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current.applicationContext
 
@@ -139,12 +142,31 @@ internal fun rememberDashboardPlugins(registry: PluginRegistry, coreRendered: De
         }
     }
 
+    val onCapabilityChange: (String, String, Boolean) -> Unit = { packageName, capability, granted ->
+        val key = "$packageName::$capability"
+        if (key !in savingCapabilities) {
+            savingCapabilities.add(key)
+            scope.launch {
+                try {
+                    registry.setCapabilityGranted(packageName, capability, granted)
+                    listed = registry.listedPlugins()
+                } catch (_: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    importFailure = "无法保存插件权限，请重新检查插件签名和能力声明"
+                } finally {
+                    savingCapabilities.remove(key)
+                }
+            }
+        }
+    }
+
     return DashboardPlugins(
         listed = listed,
         discoveryFailed = discoveryFailed,
         results = results,
         saving = saving,
         saveFailures = saveFailures,
+        savingCapabilities = savingCapabilities,
         importing = importing,
         importFailure = importFailure,
         pendingTrust = pendingTrust,
@@ -171,8 +193,8 @@ internal fun rememberDashboardPlugins(registry: PluginRegistry, coreRendered: De
                     saving.remove(packageName)
                 }
             }
-        }
-    }
+        },
+        onCapabilityChange = onCapabilityChange
     )
 }
 
@@ -272,6 +294,52 @@ internal fun PluginPage(state: DashboardPlugins) {
                 }
                 if (packageName in state.saveFailures) {
                     Text("无法保存启用状态", color = colors.error)
+                }
+                if (plugin.capabilities.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("插件能力与权限", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "这里只管理 WaterWidget 宿主接口的授权记录，不限制插件独立进程自身的 Android 权限。尚未开放的宿主接口不会因保存授权而自动可用。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant
+                        )
+                        for (capability in plugin.capabilities) {
+                            val key = "$packageName::${capability.id}"
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(capability.title, style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        "${capability.id} · 风险：${capability.risk}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                    Text(
+                                        capability.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                }
+                                if (capability.grantable) {
+                                    Switch(
+                                        checked = capability.granted,
+                                        enabled = plugin.installed && plugin.trusted && key !in state.savingCapabilities,
+                                        onCheckedChange = {
+                                            state.onCapabilityChange(packageName, capability.id, it)
+                                        }
+                                    )
+                                } else {
+                                    Text("禁止授权", color = colors.error, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
                 }
                 if (plugin.installed && plugin.enabled) {
                     when (val result = state.results[packageName]) {
