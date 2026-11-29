@@ -3,7 +3,6 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
@@ -34,7 +33,7 @@ val clientFixPreview = providers.gradleProperty("clientFixPreview").orNull == "t
 
 android {
     namespace = "com.water.widget"
-    compileSdk = 36
+    compileSdk = 37
     buildToolsVersion = "36.0.0"
     // 必须显式声明 NDK 版本：不声明时 AGP 8 会跳过 native 库的 strip，
     // Flutter 的 libflutter.so 会以未剥离形态进包（实测 157.5 MB，剥后 11.2 MB）。
