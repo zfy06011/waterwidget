@@ -37,7 +37,15 @@ class PluginClient internal constructor(
     private val responseTimeoutMillis: Long = 2_000,
     private val totalTimeoutMillis: Long = 5_000
 ) {
-    constructor(context: Context) : this(AndroidPluginTransport(context.applicationContext))
+    constructor(context: Context) : this(
+        AndroidPluginTransport(context.applicationContext) { packageName ->
+            context.applicationContext
+                .getSharedPreferences("third_party_plugins", Context.MODE_PRIVATE)
+                .getStringSet("trusted_signers:$packageName", null)
+                .orEmpty()
+                .toSet()
+        }
+    )
 
     suspend fun fetchCards(packageName: String, requestJson: String = "{}"): PluginResult =
         watchCards(packageName, requestJson).first()
