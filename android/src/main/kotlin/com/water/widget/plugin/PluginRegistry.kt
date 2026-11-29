@@ -3,6 +3,10 @@ package com.water.widget.plugin
 import android.content.Context
 import android.net.Uri
 import kotlin.time.TimeSource
+import kotlin.time.TimeMark
+import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -46,6 +50,9 @@ class PluginRegistry internal constructor(
         }
     )
 
+    private val importMutex = Mutex()
+    private var pendingTrust: Pair<PluginImportResult.NeedsTrust, TimeMark>? = null
+
     suspend fun installedPlugins(): List<RegisteredPlugin> = readPlugins(includeImported = false)
 
     internal suspend fun listedPlugins(): List<RegisteredPlugin> = readPlugins(includeImported = true)
@@ -75,36 +82,59 @@ class PluginRegistry internal constructor(
 
     internal suspend fun importPlugin(context: Context, uri: Uri): PluginImportResult =
         withContext(Dispatchers.IO) {
-            val apk = AndroidPluginApkReader.read(context, uri)
-                ?: return@withContext PluginImportResult.Rejected("无法读取有效的 APK 文件")
-            synchronized(importLock) {
-                when (val result = PluginImporter.validate(apk, context.packageName)) {
-                    is PluginImportResult.NeedsTrust -> {
-                        val existing = preferences.trustedSigners(result.packageName)
-                        if (PluginImporter.signerMatches(
-                                apk.signerCertificateSha256,
-                                apk.signingCertificateHistorySha256,
-                                existing
-                            )
-                        ) {
-                            preferences.addImportedPackage(result.packageName)
-                            PluginImportResult.Accepted(result.packageName)
-                        } else {
-                            result.copy(previouslyTrusted = existing.isNotEmpty())
-                        }
-                    }
-                    else -> result
-                }
+            importMutex.withLock {
+                cancelPendingTrust()
+                val apk = AndroidPluginApkReader.read(context, uri)
+                    ?: return@withLock PluginImportResult.Rejected("无法读取有效的 APK 文件")
+                stageImport(apk, context.packageName)
             }
         }
 
+    // Only facts read from an APK by the host can stage a trust request.
+    internal fun stageImport(apk: PluginApkFacts, hostPackageName: String): PluginImportResult =
+        synchronized(importLock) {
+            pendingTrust = null
+            when (val result = PluginImporter.validate(apk, hostPackageName)) {
+                is PluginImportResult.NeedsTrust -> {
+                    val existing = preferences.trustedSigners(result.packageName)
+                    if (PluginImporter.signerMatches(
+                            apk.signerCertificateSha256,
+                            apk.signingCertificateHistorySha256,
+                            existing
+                        )
+                    ) {
+                        preferences.addImportedPackage(result.packageName)
+                        PluginImportResult.Accepted(result.packageName)
+                    } else {
+                        val request = result.copy(previouslyTrusted = existing.isNotEmpty())
+                        pendingTrust = request to TimeSource.Monotonic.markNow()
+                        request
+                    }
+                }
+                else -> result
+            }
+        }
+
+    internal fun cancelPendingTrust() {
+        synchronized(importLock) { pendingTrust = null }
+    }
+
     internal suspend fun confirmPluginTrust(packageName: String, signerCertificateSha256: Set<String>) =
         withContext(Dispatchers.IO) {
-            require(PluginImporter.isPluginPackage(packageName)) { "包名不符合插件命名规则" }
-            require(PluginImporter.isValidSignerSet(signerCertificateSha256)) { "插件签名指纹无效" }
             synchronized(importLock) {
+                val pending = pendingTrust
+                require(pending != null && pending.second.elapsedNow() <= 5.minutes &&
+                    pending.first.packageName == packageName &&
+                    pending.first.signerCertificateSha256 == signerCertificateSha256
+                ) { "信任请求已失效或不匹配，请重新导入 APK" }
+                val existing = preferences.trustedSigners(packageName)
+                if (existing != signerCertificateSha256) {
+                    // A manually replaced identity must never inherit an enabled state.
+                    preferences.setEnabled(packageName, false)
+                }
                 preferences.setTrustedSigners(packageName, signerCertificateSha256)
                 preferences.addImportedPackage(packageName)
+                pendingTrust = null
             }
         }
 
