@@ -3,41 +3,73 @@ package com.water.widget.plugin
 internal data class PluginApkFacts(
     val packageName: String?,
     val services: List<PluginApkService>,
-    val signerCertificateSha256: Set<String>
+    val signerCertificateSha256: Set<String>,
+    val signingCertificateHistorySha256: Set<String> = signerCertificateSha256
 )
 
 internal data class PluginApkService(val exported: Boolean, val declaresPluginAction: Boolean)
 
 internal sealed interface PluginImportResult {
     data class Accepted(val packageName: String) : PluginImportResult
+
+    data class NeedsTrust(
+        val packageName: String,
+        val signerCertificateSha256: Set<String>,
+        val previouslyTrusted: Boolean
+    ) : PluginImportResult
+
     data class Rejected(val reason: String) : PluginImportResult
 }
 
 internal object PluginImporter {
     private const val PACKAGE_PREFIX = "com.water.widget.plugin."
+    private val fingerprintPattern = Regex("^[0-9a-f]{64}$")
 
-    // 仅预览阶段使用。正式版必须替换为宿主内置信任锚，且不能信任 Android Debug 证书。
-    const val PREVIEW_CERTIFICATE_SHA256 =
-        "597d6866366299e0ed5b7825c12e533e75e343e02aa56021ccf6b7ec21eecd5f"
-    val PREVIEW_TRUSTED_CERTIFICATES = setOf(PREVIEW_CERTIFICATE_SHA256)
-
-    fun validate(
-        apk: PluginApkFacts?,
-        hostPackageName: String,
-        registeredPackages: Set<String>,
-        trustedCertificates: Set<String>
-    ): PluginImportResult {
+    fun validate(apk: PluginApkFacts?, hostPackageName: String): PluginImportResult {
         val packageName = apk?.packageName
         val reason = when {
             apk == null || packageName.isNullOrBlank() -> "不是有效的安装包"
             packageName == hostPackageName -> "不能导入宿主自身"
-            !packageName.startsWith(PACKAGE_PREFIX) -> "包名不符合插件命名规则"
-            packageName in registeredPackages -> "已导入"
+            !isPluginPackage(packageName) -> "包名不符合插件命名规则"
             apk.services.none { it.exported && it.declaresPluginAction } -> "未声明插件服务"
-            apk.signerCertificateSha256.isEmpty() ||
-                !trustedCertificates.containsAll(apk.signerCertificateSha256) -> "签名不受信任"
-            else -> return PluginImportResult.Accepted(packageName)
+            !isValidSignerSet(apk.signerCertificateSha256) -> "APK 缺少有效签名"
+            else -> null
         }
-        return PluginImportResult.Rejected(reason)
+        if (reason != null) return PluginImportResult.Rejected(reason)
+        return PluginImportResult.NeedsTrust(
+            packageName = requireNotNull(packageName),
+            signerCertificateSha256 = requireNotNull(apk).signerCertificateSha256,
+            previouslyTrusted = false
+        )
     }
+
+    fun isPluginPackage(packageName: String): Boolean =
+        packageName.startsWith(PACKAGE_PREFIX) &&
+            packageName.length > PACKAGE_PREFIX.length &&
+            !packageName.endsWith(".") &&
+            ".." !in packageName
+
+    fun isValidSignerSet(signers: Set<String>): Boolean =
+        signers.isNotEmpty() && signers.all(fingerprintPattern::matches)
+
+    /**
+     * Android exposes a signing-certificate lineage only when the platform has verified
+     * a single-signer certificate rotation. Multi-signer packages must keep an exact set.
+     */
+    fun signerMatches(
+        currentSigners: Set<String>,
+        signingHistory: Set<String>,
+        trustedSigners: Set<String>
+    ): Boolean {
+        if (!isValidSignerSet(currentSigners) || !isValidSignerSet(trustedSigners)) return false
+        if (currentSigners == trustedSigners) return true
+        return currentSigners.size == 1 &&
+            trustedSigners.size == 1 &&
+            trustedSigners.single() in signingHistory
+    }
+
+    fun fingerprint(certificateBytes: ByteArray): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(certificateBytes)
+            .joinToString("") { byte -> "%02x".format(byte) }
 }
