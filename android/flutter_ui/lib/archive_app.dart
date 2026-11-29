@@ -688,6 +688,72 @@ class _DirectoryState extends State<_Directory> {
   bool importing = false;
   String search = '';
   final pending = <String>{};
+
+  Future<void> _importPlugin(CatalogController model) async {
+    final result = await model.importFile();
+    if (!mounted || result == null) return;
+
+    if (result['status'] == 'accepted') {
+      final message = result['message'] as String? ?? '插件已登记';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      return;
+    }
+    if (result['status'] != 'needsTrust') return;
+
+    final packageName = result['packageName'] as String? ?? '';
+    final signers = List<String>.from(result['signers'] as List? ?? const []);
+    if (packageName.isEmpty || signers.isEmpty) {
+      throw StateError('插件身份资料不完整，无法建立信任记录');
+    }
+    final previouslyTrusted = result['previouslyTrusted'] == true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(previouslyTrusted ? '插件签名发生变化' : '确认信任插件'),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('插件包名：$packageName'),
+              const SizedBox(height: 8),
+              const Text(
+                '请确认 APK 来自你认识的开发者。信任后，WaterWidget 才会连接该插件并读取它提供的卡片数据。',
+              ),
+              if (previouslyTrusted) ...[
+                const SizedBox(height: 8),
+                const Text('此插件包名之前使用过不同签名。只有确认这是可信的新版本时才继续。'),
+              ],
+              const SizedBox(height: 8),
+              const Text('SHA-256 签名指纹：'),
+              for (final signer in signers)
+                SelectableText(
+                  signer,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('信任并登记'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+
+    final message = await model.confirmPluginTrust(packageName, signers);
+    if (mounted && message != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final model = widget.model;
@@ -719,13 +785,7 @@ class _DirectoryState extends State<_Directory> {
                     ? null
                     : () async {
                         setState(() => importing = true);
-                        await _perform(context, () async {
-                          final message = await model.importFile();
-                          if (context.mounted && message != null) {
-                            ScaffoldMessenger.of(context)
-                                .showSnackBar(SnackBar(content: Text(message)));
-                          }
-                        });
+                        await _perform(context, () => _importPlugin(model));
                         if (mounted) setState(() => importing = false);
                       },
               ),
@@ -755,7 +815,9 @@ class _DirectoryState extends State<_Directory> {
                                 (_) => _BookPage(model: model, id: b.id),
                               ),
                             ),
-                      trailing: b.id.startsWith('builtin.') || b.status == '待安装'
+                      trailing: b.id.startsWith('builtin.') ||
+                              b.status == '待安装' ||
+                              b.status == '未信任'
                           ? null
                           : Switch(
                               value: b.enabled,
