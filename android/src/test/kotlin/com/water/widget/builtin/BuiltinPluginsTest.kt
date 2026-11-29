@@ -72,7 +72,8 @@ class BuiltinPluginsTest {
                 override fun importedPackages() = emptySet<String>()
                 override fun addImportedPackage(packageName: String) = error("Unexpected import")
             },
-            discoverPackages = { installed }
+            discoverPackages = { installed },
+            isInstalledTrusted = { it in installed }
         )
 
         assertEquals(emptyList<RegisteredPlugin>(), registry.listedPlugins())
@@ -80,7 +81,10 @@ class BuiltinPluginsTest {
         assertEquals(2, expected.size)
 
         installed = setOf(packageName)
-        assertEquals(listOf(RegisteredPlugin(packageName, enabled = false)), registry.listedPlugins())
+        assertEquals(
+            listOf(RegisteredPlugin(packageName, enabled = false, installed = true, trusted = true)),
+            registry.listedPlugins()
+        )
         assertEquals(expected, builtinPlugins())
 
         registry.setEnabled(packageName, true)
