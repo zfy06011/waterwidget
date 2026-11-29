@@ -70,13 +70,15 @@ class PluginRegistry internal constructor(
             }
             // A package whose signer changed without a verified Android rotation lineage must
             // not remain enabled from a previous installation.
-            val revoked = enabled.intersect(installed) - trusted
-            revoked.forEach { preferences.setEnabled(it, false) }
-            val active = enabled - revoked
+            val untrustedInstalled = installed - trusted
+            untrustedInstalled.forEach { packageName ->
+                if (packageName in enabled) preferences.setEnabled(packageName, false)
+                preferences.clearCapabilityGrants(packageName)
+            }
+            val active = enabled - untrustedInstalled
             val imported = preferences.importedPackages()
             // Uninstalling a plugin drops its grants. Reinstalling it requires a fresh decision.
             (imported - installed).forEach(preferences::clearCapabilityGrants)
-            revoked.forEach(preferences::clearCapabilityGrants)
             val listed = if (includeImported) installed + imported else installed
             listed.sorted().map { packageName ->
                 val descriptor = if (packageName in trusted) readDescriptor(packageName) else null
