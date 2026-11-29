@@ -4,8 +4,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 
 /**
- * Optional display metadata. The package name remains the stable plugin ID.
- * These fields are supplied by the APK author; they confer no permissions or trust.
+ * Optional display and capability metadata. The package name is the stable plugin ID.
+ * Metadata is self-declared by the APK and never grants trust or permissions by itself.
  */
 data class PluginDescriptor(
     val id: String,
@@ -13,7 +13,9 @@ data class PluginDescriptor(
     val versionName: String?,
     val versionCode: Long,
     val category: String?,
-    val declaredProtocol: Int?
+    val declaredProtocol: Int?,
+    val signerIdentity: String,
+    val requestedCapabilities: List<String>
 ) {
     companion object {
         internal const val CATEGORY_KEY = "com.water.widget.plugin.CATEGORY"
@@ -32,9 +34,15 @@ data class PluginDescriptor(
                 val manager = context.packageManager
                 val info = manager.getPackageInfo(
                     packageName,
-                    PackageManager.PackageInfoFlags.of(PackageManager.GET_META_DATA.toLong())
+                    PackageManager.PackageInfoFlags.of(
+                        (PackageManager.GET_META_DATA or PackageManager.GET_SIGNING_CERTIFICATES).toLong()
+                    )
                 )
                 val app = requireNotNull(info.applicationInfo)
+                val signingInfo = requireNotNull(info.signingInfo)
+                val currentSigners = signingInfo.apkContentsSigners.orEmpty()
+                    .mapTo(mutableSetOf()) { PluginImporter.fingerprint(it.toByteArray()) }
+                val signerIdentity = requireNotNull(PluginCapabilities.signerIdentity(currentSigners))
                 val metadata = app.metaData
                 PluginDescriptor(
                     id = info.packageName,
@@ -42,7 +50,11 @@ data class PluginDescriptor(
                     versionName = displayText(info.versionName, 40),
                     versionCode = info.longVersionCode,
                     category = category(metadata?.getString(CATEGORY_KEY)),
-                    declaredProtocol = metadata?.getInt(PROTOCOL_KEY, 0)?.takeIf { it > 0 }
+                    declaredProtocol = metadata?.getInt(PROTOCOL_KEY, 0)?.takeIf { it > 0 },
+                    signerIdentity = signerIdentity,
+                    requestedCapabilities = PluginCapabilities.parse(
+                        metadata?.getString(PluginCapabilities.METADATA_KEY)
+                    )
                 )
             }.getOrNull()
     }
