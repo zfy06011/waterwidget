@@ -5,6 +5,8 @@
         android:icon="@drawable/ic_plugin"
         android:label="@string/app_name"
         android:theme="@style/WaterTheme">
+        <meta-data android:name="com.water.widget.plugin.CATEGORY" android:value="campus" />
+        <meta-data android:name="com.water.widget.plugin.PROTOCOL_VERSION" android:value="1" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
