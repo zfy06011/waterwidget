@@ -14,3 +14,21 @@ The host app and the sample plugin projects add this directory to their Android 
 ## Security boundary
 
 The host verifies the selected component, installed package name, signing certificate and verified single-signer rotation lineage before and after binding. The UI requires an explicit trust decision for a new or changed signer. AIDL compatibility is not a trust decision: matching the interface descriptor alone never authorizes a plugin.
+
+## Optional manifest description (backwards compatible)
+
+Use the APK package name as the stable plugin ID; do not change it for normal updates.
+The host reads the installed APK label, version name and version code through Android.
+A plugin may declare the following application-level metadata:
+
+```xml
+<meta-data android:name="com.water.widget.plugin.CATEGORY" android:value="campus" />
+<meta-data android:name="com.water.widget.plugin.PROTOCOL_VERSION" android:value="1" />
+```
+
+Allowed categories: campus, productivity, tools, media, other. Unknown categories are ignored.
+Both fields are optional; legacy protocol-v1 plugins continue to use the existing Binder handshake.
+The declared protocol is display metadata only; the host still verifies the actual Binder protocol.
+Only trusted installed packages supply display descriptors. Names and categories are self-declared, not proof of publisher identity.
+No new device, network, account, payment or door-control capability is granted by this metadata.
+Trust confirmation requires a matching host-staged import within five minutes; cancellation or successful confirmation invalidates the pending request. A manually replaced signer does not inherit enabled status.
