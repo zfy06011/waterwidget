@@ -809,7 +809,11 @@ class _DirectoryState extends State<_Directory> {
                   for (final b in rows)
                     _ArchiveRow(
                       title: b.title,
-                      detail: '${b.publisher} · ${b.status}',
+                      detail: [
+                        b.publisher,
+                        if (b.versionName != null) 'v${b.versionName}',
+                        b.status,
+                      ].join(' · '),
                       onTap: b.status == '待安装'
                           ? null
                           : () => Navigator.of(context).push(
