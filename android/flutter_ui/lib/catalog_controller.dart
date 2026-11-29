@@ -158,6 +158,19 @@ class CatalogController extends ChangeNotifier {
     await refreshExtensions();
   }
 
+  Future<void> setCapabilityGranted(
+    String id,
+    String capability,
+    bool granted,
+  ) async {
+    await channel.invokeMethod<void>('setCapability', {
+      'id': id,
+      'capability': capability,
+      'granted': granted,
+    });
+    await refreshExtensions();
+  }
+
   Future<Map<String, Object?>?> importFile() async {
     final result = await channel.invokeMapMethod<Object?, Object?>('import');
     await refreshExtensions();
