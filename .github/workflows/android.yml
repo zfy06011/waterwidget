@@ -66,11 +66,11 @@ jobs:
         working-directory: android/flutter_ui
 
       - name: Run Android unit tests, lint and debug builds
-        run: ./gradlew testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest --no-daemon --stacktrace
+        run: bash ./gradlew testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest --no-daemon --stacktrace
         working-directory: android
 
       - name: Build Flutter archive preview
-        run: ./gradlew -PclientFixPreview=true :app:assembleRelease --no-daemon --stacktrace
+        run: bash ./gradlew -PclientFixPreview=true :app:assembleRelease --no-daemon --stacktrace
         working-directory: android
 
       - name: Build water plugin APK and tests
@@ -153,7 +153,7 @@ jobs:
         working-directory: android
 
       - name: Run unit tests and lint
-        run: ./gradlew testDebugUnitTest lintDebug --no-daemon --stacktrace
+        run: bash ./gradlew testDebugUnitTest lintDebug --no-daemon --stacktrace
         working-directory: android
 
       - name: Check release signing configuration
@@ -176,7 +176,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/waterwidget-release.jks"
-          ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/waterwidget-release.jks" ./gradlew assembleRelease --no-daemon --stacktrace
+          ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/waterwidget-release.jks" bash ./gradlew assembleRelease --no-daemon --stacktrace
         working-directory: android
 
       - name: Verify release APK signature
