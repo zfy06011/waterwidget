@@ -19,7 +19,8 @@ data class RegisteredPlugin(
     val enabled: Boolean,
     val installed: Boolean = true,
     val trusted: Boolean = false,
-    val descriptor: PluginDescriptor? = null
+    val descriptor: PluginDescriptor? = null,
+    val capabilities: List<PluginCapabilityState> = emptyList()
 )
 
 data class PluginCardUpdate(val packageName: String, val result: PluginResult)
@@ -72,14 +73,25 @@ class PluginRegistry internal constructor(
             val revoked = enabled.intersect(installed) - trusted
             revoked.forEach { preferences.setEnabled(it, false) }
             val active = enabled - revoked
-            val listed = if (includeImported) installed + preferences.importedPackages() else installed
+            val imported = preferences.importedPackages()
+            // Uninstalling a plugin drops its grants. Reinstalling it requires a fresh decision.
+            (imported - installed).forEach(preferences::clearCapabilityGrants)
+            revoked.forEach(preferences::clearCapabilityGrants)
+            val listed = if (includeImported) installed + imported else installed
             listed.sorted().map { packageName ->
+                val descriptor = if (packageName in trusted) readDescriptor(packageName) else null
+                val grants = descriptor?.let {
+                    preferences.grantedCapabilities(packageName, it.signerIdentity)
+                }.orEmpty()
                 RegisteredPlugin(
                     packageName = packageName,
                     enabled = packageName in active && packageName in trusted,
                     installed = packageName in installed,
                     trusted = packageName in trusted,
-                    descriptor = if (packageName in trusted) readDescriptor(packageName) else null
+                    descriptor = descriptor,
+                    capabilities = descriptor?.let {
+                        PluginCapabilities.states(it.requestedCapabilities, grants)
+                    }.orEmpty()
                 )
             }
         }
@@ -133,8 +145,9 @@ class PluginRegistry internal constructor(
                 ) { "信任请求已失效或不匹配，请重新导入 APK" }
                 val existing = preferences.trustedSigners(packageName)
                 if (existing != signerCertificateSha256) {
-                    // A manually replaced identity must never inherit an enabled state.
+                    // A new signer identity never inherits enablement or capability grants.
                     preferences.setEnabled(packageName, false)
+                    preferences.clearCapabilityGrants(packageName)
                 }
                 preferences.setTrustedSigners(packageName, signerCertificateSha256)
                 preferences.addImportedPackage(packageName)
@@ -144,6 +157,36 @@ class PluginRegistry internal constructor(
 
     suspend fun enabledPackages(): Set<String> =
         withContext(Dispatchers.IO) { preferences.enabledPackages() }
+
+    internal suspend fun setCapabilityGranted(
+        packageName: String,
+        capability: String,
+        granted: Boolean
+    ) = withContext(Dispatchers.IO) {
+        require(packageName in discoverPackages()) { "请先安装插件" }
+        require(isInstalledTrusted(packageName)) { "插件签名未获信任" }
+        val descriptor = requireNotNull(readDescriptor(packageName)) { "无法读取插件身份资料" }
+        require(capability in descriptor.requestedCapabilities) { "插件未声明此能力" }
+        val definition = PluginCapabilities.definition(capability)
+        if (granted) require(definition.grantable) { "此能力属于禁止授权范围" }
+        preferences.setCapabilityGranted(packageName, descriptor.signerIdentity, capability, granted)
+    }
+
+    /** Future host APIs must call this gate before performing a capability-backed action. */
+    internal suspend fun hasCapability(packageName: String, capability: String): Boolean =
+        withContext(Dispatchers.IO) {
+            if (packageName !in discoverPackages() || !isInstalledTrusted(packageName)) return@withContext false
+            val descriptor = readDescriptor(packageName) ?: return@withContext false
+            if (capability !in descriptor.requestedCapabilities) return@withContext false
+            if (!PluginCapabilities.definition(capability).grantable) return@withContext false
+            capability in preferences.grantedCapabilities(packageName, descriptor.signerIdentity)
+        }
+
+    internal suspend fun requireCapability(packageName: String, capability: String) {
+        if (!hasCapability(packageName, capability)) {
+            throw SecurityException("插件未获宿主能力授权：$capability")
+        }
+    }
 
     suspend fun setEnabled(packageName: String, enabled: Boolean) {
         withContext(Dispatchers.IO) {
@@ -193,6 +236,14 @@ internal interface PluginPreferences {
     fun addImportedPackage(packageName: String)
     fun trustedSigners(packageName: String): Set<String> = emptySet()
     fun setTrustedSigners(packageName: String, signers: Set<String>) = Unit
+    fun grantedCapabilities(packageName: String, signerIdentity: String): Set<String> = emptySet()
+    fun setCapabilityGranted(
+        packageName: String,
+        signerIdentity: String,
+        capability: String,
+        granted: Boolean
+    ) = Unit
+    fun clearCapabilityGrants(packageName: String) = Unit
 }
 
 private class AndroidPluginPreferences(context: Context) : PluginPreferences {
@@ -225,5 +276,32 @@ private class AndroidPluginPreferences(context: Context) : PluginPreferences {
                 .putStringSet("trusted_signers:$packageName", signers.toSet())
                 .commit()
         ) { "无法保存插件签名信任记录" }
+    }
+
+    private fun grantsKey(packageName: String, signerIdentity: String) =
+        "capability_grants:$packageName:$signerIdentity"
+
+    override fun grantedCapabilities(packageName: String, signerIdentity: String): Set<String> =
+        preferences.getStringSet(grantsKey(packageName, signerIdentity), null).orEmpty().toSet()
+
+    override fun setCapabilityGranted(
+        packageName: String,
+        signerIdentity: String,
+        capability: String,
+        granted: Boolean
+    ) {
+        val current = grantedCapabilities(packageName, signerIdentity)
+        val next = if (granted) current + capability else current - capability
+        val editor = preferences.edit()
+        if (next.isEmpty()) editor.remove(grantsKey(packageName, signerIdentity))
+        else editor.putStringSet(grantsKey(packageName, signerIdentity), next)
+        check(editor.commit()) { "无法保存插件能力授权记录" }
+    }
+
+    override fun clearCapabilityGrants(packageName: String) {
+        val prefix = "capability_grants:$packageName:"
+        val editor = preferences.edit()
+        preferences.all.keys.filter { it.startsWith(prefix) }.forEach(editor::remove)
+        check(editor.commit()) { "无法清理插件能力授权记录" }
     }
 }
