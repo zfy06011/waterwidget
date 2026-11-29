@@ -100,7 +100,7 @@ class PluginCapabilityTest {
         private val grants = mutableMapOf<Pair<String, String>, Set<String>>()
         override fun enabledPackages() = emptySet<String>()
         override fun setEnabled(packageName: String, enabled: Boolean) = Unit
-        override fun importedPackages() = setOf(packageName)
+        override fun importedPackages() = emptySet<String>()
         override fun addImportedPackage(packageName: String) = Unit
         override fun grantedCapabilities(packageName: String, signerIdentity: String) =
             grants[packageName to signerIdentity].orEmpty()
