@@ -45,6 +45,7 @@ android {
         minSdk = 33
         targetSdk = 35
         versionCode = if (clientFixPreview) 32 else 28
+        buildConfigField("boolean", "ARCHIVE_UI", clientFixPreview.toString())
         buildConfigField("boolean", "STARDRIVE_UI", clientFixPreview.toString())
         versionName = "5.7.0"
 
