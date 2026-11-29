@@ -81,7 +81,9 @@ class PluginRegistry internal constructor(
             (imported - installed).forEach(preferences::clearCapabilityGrants)
             val listed = if (includeImported) installed + imported else installed
             listed.sorted().map { packageName ->
-                val descriptor = if (packageName in trusted) readDescriptor(packageName) else null
+                val descriptor = if (packageName in trusted) {
+                    readDescriptor(packageName)?.takeIf { isInstalledTrusted(packageName) }
+                } else null
                 if (descriptor != null) syncCapabilityIdentity(packageName, descriptor)
                 val grants = descriptor?.let {
                     preferences.grantedCapabilities(packageName, it.signerIdentity)
@@ -169,6 +171,7 @@ class PluginRegistry internal constructor(
         require(packageName in discoverPackages()) { "请先安装插件" }
         require(isInstalledTrusted(packageName)) { "插件签名未获信任" }
         val descriptor = requireNotNull(readDescriptor(packageName)) { "无法读取插件身份资料" }
+        require(isInstalledTrusted(packageName)) { "插件签名在授权期间发生变化" }
         syncCapabilityIdentity(packageName, descriptor)
         require(capability in descriptor.requestedCapabilities) { "插件未声明此能力" }
         val definition = PluginCapabilities.definition(capability)
@@ -181,6 +184,7 @@ class PluginRegistry internal constructor(
         withContext(Dispatchers.IO) {
             if (packageName !in discoverPackages() || !isInstalledTrusted(packageName)) return@withContext false
             val descriptor = readDescriptor(packageName) ?: return@withContext false
+            if (!isInstalledTrusted(packageName)) return@withContext false
             syncCapabilityIdentity(packageName, descriptor)
             if (capability !in descriptor.requestedCapabilities) return@withContext false
             if (!PluginCapabilities.definition(capability).grantable) return@withContext false
