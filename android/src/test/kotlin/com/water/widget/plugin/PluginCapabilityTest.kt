@@ -65,6 +65,24 @@ class PluginCapabilityTest {
     }
 
     @Test
+    fun untrustedInstalledPluginLosesGrantsEvenWhenDisabled() = runBlocking {
+        val preferences = FakePreferences()
+        preferences.setCapabilitySignerIdentity(packageName, identity)
+        preferences.setCapabilityGranted(packageName, identity, "host.network.request", true)
+        val registry = PluginRegistry(
+            client = PluginClient(PluginTransport { _, _ -> error("No Binder calls expected") }),
+            preferences = preferences,
+            discoverPackages = { setOf(packageName) },
+            isInstalledTrusted = { false }
+        )
+
+        registry.listedPlugins()
+
+        assertTrue(preferences.grantedCapabilities(packageName, identity).isEmpty())
+        assertEquals(null, preferences.capabilitySignerIdentity(packageName))
+    }
+
+    @Test
     fun uninstallClearsStoredCapabilityGrants() = runBlocking {
         val preferences = FakePreferences(imported = setOf(packageName))
         preferences.setCapabilitySignerIdentity(packageName, identity)
