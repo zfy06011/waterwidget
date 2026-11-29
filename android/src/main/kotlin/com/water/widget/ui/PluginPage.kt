@@ -193,7 +193,8 @@ internal fun rememberDashboardPlugins(registry: PluginRegistry, coreRendered: De
                     saving.remove(packageName)
                 }
             }
-        },
+        }
+    },
         onCapabilityChange = onCapabilityChange
     )
 }
