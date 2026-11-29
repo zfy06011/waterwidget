@@ -110,6 +110,42 @@ class PluginCapabilityTest {
         assertFalse(replaced.hasCapability(packageName, "host.network.request"))
     }
 
+    @Test
+    fun selectedFileTargetRequiresEnabledGrantedV2AndRejectsUpdate() = runBlocking {
+        val preferences = FakePreferences()
+        var version = 1
+        var updateTime = 100L
+        val registry = PluginRegistry(
+            client = PluginClient(PluginTransport { _, _ -> error("No Binder calls expected") }),
+            preferences = preferences,
+            discoverPackages = { setOf(packageName) },
+            isInstalledTrusted = { true },
+            readDescriptor = {
+                PluginDescriptor(
+                    packageName, "Sample", "1.0", 1, "tools", version,
+                    identity, listOf(SelectedPluginFile.CAPABILITY),
+                    installTime = 50L, updateTime = updateTime,
+                    currentSigners = setOf(signer)
+                )
+            }
+        )
+        registry.setEnabled(packageName, true)
+        registry.setCapabilityGranted(packageName, SelectedPluginFile.CAPABILITY, true)
+        assertEquals(null, registry.selectedFileTarget(packageName))
+        version = 2
+        val target = checkNotNull(registry.selectedFileTarget(packageName))
+        updateTime++
+        assertEquals(
+            PluginResult.Failure(PluginFailure.PERMISSION_DENIED),
+            registry.importSelectedFile(target, byteArrayOf(1), "text/plain")
+        )
+        registry.setCapabilityGranted(packageName, SelectedPluginFile.CAPABILITY, false)
+        assertEquals(null, registry.selectedFileTarget(packageName))
+        registry.setCapabilityGranted(packageName, SelectedPluginFile.CAPABILITY, true)
+        registry.setEnabled(packageName, false)
+        assertEquals(null, registry.selectedFileTarget(packageName))
+    }
+
     private fun registry(
         preferences: FakePreferences,
         signerIdentity: String = identity
@@ -149,8 +185,12 @@ class PluginCapabilityTest {
         private val grants = mutableMapOf<Pair<String, String>, Set<String>>()
         private val identities = mutableMapOf<String, String>()
         private val imported = imported.toMutableSet()
-        override fun enabledPackages() = emptySet<String>()
-        override fun setEnabled(packageName: String, enabled: Boolean) = Unit
+        private val enabled = mutableSetOf<String>()
+        override fun enabledPackages() = enabled.toSet()
+        override fun setEnabled(packageName: String, enabled: Boolean) {
+            if (enabled) this.enabled.add(packageName) else this.enabled.remove(packageName)
+        }
+        override fun trustedSigners(packageName: String) = setOf("a".repeat(64))
         override fun importedPackages() = imported.toSet()
         override fun addImportedPackage(packageName: String) { imported.add(packageName) }
         override fun grantedCapabilities(packageName: String, signerIdentity: String) =
