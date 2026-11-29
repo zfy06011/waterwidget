@@ -15,7 +15,11 @@ data class PluginDescriptor(
     val category: String?,
     val declaredProtocol: Int?,
     val signerIdentity: String,
-    val requestedCapabilities: List<String>
+    val requestedCapabilities: List<String>,
+    val installTime: Long = 0,
+    val updateTime: Long = 0,
+    internal val currentSigners: Set<String> = emptySet(),
+    internal val signingHistory: Set<String> = emptySet()
 ) {
     companion object {
         internal const val CATEGORY_KEY = "com.water.widget.plugin.CATEGORY"
@@ -54,7 +58,12 @@ data class PluginDescriptor(
                     signerIdentity = signerIdentity,
                     requestedCapabilities = PluginCapabilities.parse(
                         metadata?.getString(PluginCapabilities.METADATA_KEY)
-                    )
+                    ),
+                    installTime = info.firstInstallTime,
+                    updateTime = info.lastUpdateTime,
+                    currentSigners = currentSigners,
+                    signingHistory = signingInfo.signingCertificateHistory.orEmpty()
+                        .mapTo(mutableSetOf()) { PluginImporter.fingerprint(it.toByteArray()) }
                 )
             }.getOrNull()
     }
