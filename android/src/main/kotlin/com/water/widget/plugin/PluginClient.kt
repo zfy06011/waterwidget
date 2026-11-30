@@ -38,13 +38,10 @@ class PluginClient internal constructor(
     private val totalTimeoutMillis: Long = 5_000
 ) {
     constructor(context: Context) : this(
-        AndroidPluginTransport(context.applicationContext) { packageName ->
-            context.applicationContext
-                .getSharedPreferences("third_party_plugins", Context.MODE_PRIVATE)
-                .getStringSet("trusted_signers:$packageName", null)
-                .orEmpty()
-                .toSet()
-        }
+        AndroidPluginTransport(
+            context.applicationContext,
+            AndroidPluginPreferences(context.applicationContext)::trustedSigners
+        )
     )
 
     suspend fun fetchCards(packageName: String, requestJson: String = "{}"): PluginResult =
@@ -233,6 +230,13 @@ internal class AndroidPluginTransport(
     override fun connect(packageName: String, onDeath: () -> Unit): PluginConnection =
         AndroidPluginConnection(context, packageName, trustedSigners, onDeath)
 
+    data class TrustedService(
+        val component: ComponentName,
+        val currentSigners: Set<String>,
+        val installTime: Long,
+        val updateTime: Long
+    )
+
     companion object {
         fun services(context: Context, packageName: String? = null): List<ComponentName> {
             val intent = Intent(PluginContract.BIND_ACTION).setPackage(packageName)
@@ -244,26 +248,27 @@ internal class AndroidPluginTransport(
                 .distinct()
         }
 
-        fun isTrustedInstalled(
+        fun requireTrustedService(
             context: Context,
             packageName: String,
             trustedSigners: Set<String>
-        ): Boolean {
-            if (trustedSigners.isEmpty()) return false
-            val info = runCatching {
-                context.packageManager.getPackageInfo(
-                    packageName,
-                    PackageManager.PackageInfoFlags.of(
-                        PackageManager.GET_SIGNING_CERTIFICATES.toLong()
-                    )
-                )
-            }.getOrNull() ?: return false
-            val signingInfo = info.signingInfo ?: return false
+        ): TrustedService {
+            if (trustedSigners.isEmpty()) throw PluginCallException(PluginFailure.UNTRUSTED)
+            val info = context.packageManager.getPackageInfo(
+                packageName,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+            )
+            val signingInfo = info.signingInfo ?: throw PluginCallException(PluginFailure.UNTRUSTED)
             val current = signingInfo.apkContentsSigners.orEmpty()
                 .mapTo(mutableSetOf()) { PluginImporter.fingerprint(it.toByteArray()) }
             val history = signingInfo.signingCertificateHistory.orEmpty()
                 .mapTo(mutableSetOf()) { PluginImporter.fingerprint(it.toByteArray()) }
-            return PluginImporter.signerMatches(current, history, trustedSigners)
+            if (!PluginImporter.signerMatches(current, history, trustedSigners)) {
+                throw PluginCallException(PluginFailure.UNTRUSTED)
+            }
+            val component = services(context, packageName).singleOrNull()
+                ?: throw PluginCallException(PluginFailure.UNKNOWN, "Expected one exported plugin service")
+            return TrustedService(component, current, info.firstInstallTime, info.lastUpdateTime)
         }
     }
 }
@@ -277,30 +282,16 @@ private class AndroidPluginConnection(
     private val remote = CompletableDeferred<PluginBinder>()
     private val closed = AtomicBoolean(false)
     private val needsUnbind = AtomicBoolean(false)
-    private val expectedService = AtomicReference<ComponentName?>()
+    private val expectedService = AtomicReference<AndroidPluginTransport.TrustedService?>()
 
     init {
         bindingExecutor.execute {
             if (closed.get()) return@execute
             try {
-                if (!AndroidPluginTransport.isTrustedInstalled(
-                        context, packageName, trustedSigners(packageName)
-                    )
-                ) {
-                    throw PluginCallException(PluginFailure.UNTRUSTED)
-                }
-                val services = AndroidPluginTransport.services(context, packageName)
-                if (services.isEmpty()) {
-                    context.packageManager.getPackageInfo(
-                        packageName, PackageManager.PackageInfoFlags.of(0)
-                    )
-                    throw PluginCallException(PluginFailure.UNKNOWN, "Plugin service unavailable")
-                }
-                val service = services.singleOrNull()
-                    ?: throw PluginCallException(PluginFailure.UNKNOWN, "Multiple plugin services")
+                val service = requireTrustedService()
                 if (closed.get()) return@execute
                 expectedService.set(service)
-                val intent = Intent(PluginContract.BIND_ACTION).setComponent(service)
+                val intent = Intent(PluginContract.BIND_ACTION).setComponent(service.component)
                 try {
                     if (!context.bindService(intent, Context.BIND_AUTO_CREATE, bindingExecutor, this)) {
                         throw PluginCallException(PluginFailure.UNKNOWN, "Plugin bind rejected")
@@ -324,10 +315,10 @@ private class AndroidPluginConnection(
     }
 
     override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-        if (name != expectedService.get() ||
-            !AndroidPluginTransport.isTrustedInstalled(
-                context, packageName, trustedSigners(packageName)
-            )
+        if (closed.get()) return
+        val expected = expectedService.get()
+        if (expected == null || name != expected.component ||
+            runCatching { requireTrustedService() }.getOrNull() != expected
         ) {
             remote.completeExceptionally(PluginCallException(PluginFailure.UNTRUSTED))
             return
@@ -339,6 +330,9 @@ private class AndroidPluginConnection(
         }
         remote.complete(AidlPluginBinder(binder))
     }
+
+    private fun requireTrustedService() =
+        AndroidPluginTransport.requireTrustedService(context, packageName, trustedSigners(packageName))
 
     override fun onServiceDisconnected(name: ComponentName) = onDeath()
 

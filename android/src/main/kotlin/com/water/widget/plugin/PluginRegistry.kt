@@ -45,11 +45,13 @@ class PluginRegistry internal constructor(
                 .mapTo(mutableSetOf()) { it.packageName }
         },
         { packageName ->
-            AndroidPluginTransport.isTrustedInstalled(
-                context,
-                packageName,
-                preferences.trustedSigners(packageName)
-            )
+            runCatching {
+                AndroidPluginTransport.requireTrustedService(
+                    context,
+                    packageName,
+                    preferences.trustedSigners(packageName)
+                )
+            }.isSuccess
         },
         { packageName -> PluginDescriptor.read(context, packageName) }
     )
@@ -68,8 +70,7 @@ class PluginRegistry internal constructor(
             val trusted = installed.filterTo(mutableSetOf()) { packageName ->
                 runCatching { isInstalledTrusted(packageName) }.getOrDefault(false)
             }
-            // A package whose signer changed without a verified Android rotation lineage must
-            // not remain enabled from a previous installation.
+            // Revoke activation when the installed signer or service no longer passes admission.
             val untrustedInstalled = installed - trusted
             untrustedInstalled.forEach { packageName ->
                 if (packageName in enabled) preferences.setEnabled(packageName, false)
@@ -250,7 +251,7 @@ class PluginRegistry internal constructor(
         withContext(Dispatchers.IO) {
             if (enabled) {
                 require(packageName in discoverPackages()) { "请先安装插件" }
-                require(isInstalledTrusted(packageName)) { "插件签名未获信任，请重新导入并确认签名" }
+                require(isInstalledTrusted(packageName)) { "插件签名或服务入口未通过校验，请检查安装包并确认信任" }
             }
             preferences.setEnabled(packageName, enabled)
         }
@@ -306,7 +307,7 @@ internal interface PluginPreferences {
     fun setCapabilitySignerIdentity(packageName: String, signerIdentity: String) = Unit
 }
 
-private class AndroidPluginPreferences(context: Context) : PluginPreferences {
+internal class AndroidPluginPreferences(context: Context) : PluginPreferences {
     private val preferences by lazy {
         context.getSharedPreferences("third_party_plugins", Context.MODE_PRIVATE)
     }
