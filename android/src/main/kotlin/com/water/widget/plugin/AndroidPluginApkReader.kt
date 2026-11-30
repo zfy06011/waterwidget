@@ -15,10 +15,13 @@ internal object AndroidPluginApkReader {
     internal const val MAX_APK_BYTES = 100L * 1024L * 1024L
     private const val TEMP_PREFIX = "plugin-import-"
 
-    fun read(context: Context, uri: Uri): PluginApkFacts? {
+    fun read(context: Context, uri: Uri): PluginApkFacts? =
+        read(context) { context.contentResolver.openInputStream(uri) }
+
+    fun read(context: Context, openInput: () -> InputStream?): PluginApkFacts? {
         val apk = File.createTempFile(TEMP_PREFIX, ".apk", context.cacheDir)
         try {
-            val input = context.contentResolver.openInputStream(uri) ?: return null
+            val input = openInput() ?: return null
             input.use { source ->
                 apk.outputStream().use { destination ->
                     copyBounded(source, destination)
@@ -41,12 +44,14 @@ internal object AndroidPluginApkReader {
     internal fun copyBounded(
         input: InputStream,
         output: OutputStream,
-        maxBytes: Long = MAX_APK_BYTES
+        maxBytes: Long = MAX_APK_BYTES,
+        checkActive: () -> Unit = {}
     ): Long {
         require(maxBytes > 0)
         val buffer = ByteArray(16 * 1024)
         var total = 0L
         while (true) {
+            checkActive()
             val count = input.read(buffer)
             if (count < 0) break
             if (count == 0) continue

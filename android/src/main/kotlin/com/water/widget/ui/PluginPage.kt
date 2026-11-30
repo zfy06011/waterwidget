@@ -13,6 +13,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,6 +38,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.water.widget.builtin.builtinPlugins
 import com.water.widget.plugin.PluginCard
 import com.water.widget.plugin.PluginFailure
+import com.water.widget.plugin.PluginImportException
 import com.water.widget.plugin.PluginImportResult
 import com.water.widget.plugin.PluginRegistry
 import com.water.widget.plugin.PluginResult
@@ -59,6 +61,8 @@ internal class DashboardPlugins(
     val pendingTrust: PluginImportResult.NeedsTrust?,
     val trusting: Boolean,
     val onImport: (Uri) -> Unit,
+    val onImportGitHub: () -> Unit,
+    val onDownload: (() -> Unit)?,
     val onTrustConfirm: (PluginImportResult.NeedsTrust) -> Unit,
     val onTrustCancel: () -> Unit,
     val onEnabledChange: (String, Boolean) -> Unit,
@@ -74,12 +78,15 @@ internal fun rememberDashboardPlugins(registry: PluginRegistry, coreRendered: De
     var importFailure by remember(registry) { mutableStateOf<String?>(null) }
     var pendingTrust by remember(registry) { mutableStateOf<PluginImportResult.NeedsTrust?>(null) }
     var trusting by remember(registry) { mutableStateOf(false) }
+    var downloadLink by remember(registry) { mutableStateOf<String?>(null) }
     val results = remember(registry) { mutableStateMapOf<String, PluginResult>() }
     val saving = remember(registry) { mutableStateListOf<String>() }
     val saveFailures = remember(registry) { mutableStateListOf<String>() }
     val savingCapabilities = remember(registry) { mutableStateListOf<String>() }
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current.applicationContext
+    val activityContext = LocalContext.current
+    val context = activityContext.applicationContext
+    val newImportAllowed = !importing && !trusting && pendingTrust == null
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
     LaunchedEffect(registry, coreRendered, refresh) {
@@ -104,17 +111,27 @@ internal fun rememberDashboardPlugins(registry: PluginRegistry, coreRendered: De
         }
     }
 
-    val onImport: (Uri) -> Unit = { uri ->
+    val runImport: (suspend () -> Pair<PluginImportResult, String?>?) -> Unit = { load ->
         if (!importing && !trusting && pendingTrust == null) {
             importing = true
             importFailure = null
+            downloadLink = null
             scope.launch {
                 try {
-                    when (val result = registry.importPlugin(context, uri)) {
-                        is PluginImportResult.Accepted -> refresh++
-                        is PluginImportResult.NeedsTrust -> pendingTrust = result
+                    val (result, link) = load() ?: return@launch
+                    when (result) {
+                        is PluginImportResult.Accepted -> {
+                            downloadLink = link
+                            refresh++
+                        }
+                        is PluginImportResult.NeedsTrust -> {
+                            downloadLink = link
+                            pendingTrust = result
+                        }
                         is PluginImportResult.Rejected -> importFailure = result.reason
                     }
+                } catch (error: PluginImportException) {
+                    importFailure = error.message
                 } catch (_: Exception) {
                     currentCoroutineContext().ensureActive()
                     importFailure = "插件导入失败，请检查 APK 文件和大小限制"
@@ -171,9 +188,28 @@ internal fun rememberDashboardPlugins(registry: PluginRegistry, coreRendered: De
         importFailure = importFailure,
         pendingTrust = pendingTrust,
         trusting = trusting,
-        onImport = onImport,
+        onImport = { uri -> runImport { registry.importPlugin(context, uri) to null } },
+        onImportGitHub = {
+            runImport {
+                val asset = chooseGitHubPlugin(activityContext)
+                asset?.let { registry.importGitHubPlugin(context, it) to it.url.toString() }
+            }
+        },
+        onDownload = downloadLink?.takeIf { newImportAllowed }?.let { link ->
+            {
+                if (!openGitHubPluginDownload(activityContext, link)) {
+                    importFailure = "无法打开 GitHub 下载链接"
+                }
+            }
+        },
         onTrustConfirm = onTrustConfirm,
-        onTrustCancel = { if (!trusting) { registry.cancelPendingTrust(); pendingTrust = null } },
+        onTrustCancel = {
+            if (!trusting) {
+                registry.cancelPendingTrust()
+                pendingTrust = null
+                downloadLink = null
+            }
+        },
         onEnabledChange = { packageName, enabled ->
         if (packageName !in saving) {
             saving.add(packageName)
@@ -238,11 +274,23 @@ internal fun PluginPage(state: DashboardPlugins) {
         )
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(
-            onClick = { picker.launch(arrayOf("application/vnd.android.package-archive")) },
-            enabled = !state.importing
-        ) {
-            Text(if (state.importing) "正在校验…" else "本地导入")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { picker.launch(arrayOf("application/vnd.android.package-archive")) },
+                enabled = !state.importing && state.pendingTrust == null
+            ) {
+                Text("本地导入")
+            }
+            OutlinedButton(
+                onClick = state.onImportGitHub,
+                enabled = !state.importing && state.pendingTrust == null
+            ) {
+                Text("GitHub 导入")
+            }
+        }
+        if (state.importing) Text("正在获取或校验 APK…")
+        state.onDownload?.let { open ->
+            TextButton(onClick = open) { Text("在浏览器下载已登记的 APK") }
         }
         Text(
             "导入仅校验和登记插件，不会自动安装。请自行安装该 APK。",

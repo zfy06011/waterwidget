@@ -182,11 +182,16 @@ class CatalogController extends ChangeNotifier {
     ];
   }
 
-  Future<Map<String, Object?>?> importFile() async {
-    final result = await channel.invokeMapMethod<Object?, Object?>('import');
+  Future<Map<String, Object?>?> importFile({bool github = false}) async {
+    final result = await channel.invokeMapMethod<Object?, Object?>(
+      github ? 'importGitHub' : 'import',
+    );
     await refreshExtensions();
     return result?.map((key, value) => MapEntry(key.toString(), value));
   }
+
+  Future<void> openPluginDownload(String url) =>
+      channel.invokeMethod<void>('openPluginDownload', {'url': url});
 
   Future<void> cancelPluginTrust() => channel.invokeMethod<void>('cancelTrust');
 

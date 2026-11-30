@@ -16,6 +16,7 @@ Android 校园服务客户端。慧生活支持取水、设备管理、账户、
 | [android/flutter_ui/](android/flutter_ui/) | 档案版 Flutter 界面和测试 |
 | [plugins/water/](plugins/water/) · [plugins/door/](plugins/door/) | 两个插件示例，使用本地示例数据 |
 | [plugins/weilai/](plugins/weilai/) | 插件试验结构 |
+| [插件开发指南](docs/PLUGIN_DEVELOPMENT.md) | 从独立 APK、AIDL 卡片到 GitHub Release 发布与导入 |
 | [docs/PLAN.md](docs/PLAN.md) | 当前界面优化及待真机验收项 |
 
 ## 本地构建

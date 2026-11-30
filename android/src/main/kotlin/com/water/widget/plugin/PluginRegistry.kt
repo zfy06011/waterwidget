@@ -9,6 +9,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
@@ -104,11 +106,26 @@ class PluginRegistry internal constructor(
         }
 
     internal suspend fun importPlugin(context: Context, uri: Uri): PluginImportResult =
+        importPlugin(context) { AndroidPluginApkReader.read(context, uri) }
+
+    internal suspend fun importGitHubPlugin(context: Context, asset: GitHubPluginSource.Asset): PluginImportResult =
+        importPlugin(context) {
+            val coroutineContext = currentCoroutineContext()
+            GitHubPluginSource.withApk(asset, coroutineContext::ensureActive) { input ->
+                AndroidPluginApkReader.read(context) { input }
+            }
+        }
+
+    private suspend fun importPlugin(
+        context: Context,
+        read: suspend () -> PluginApkFacts?
+    ): PluginImportResult =
         withContext(Dispatchers.IO) {
             importMutex.withLock {
                 cancelPendingTrust()
-                val apk = AndroidPluginApkReader.read(context, uri)
+                val apk = read()
                     ?: return@withLock PluginImportResult.Rejected("无法读取有效的 APK 文件")
+                currentCoroutineContext().ensureActive()
                 stageImport(apk, context.packageName)
             }
         }

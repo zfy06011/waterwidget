@@ -821,13 +821,38 @@ class _DirectoryState extends State<_Directory> {
   String search = '';
   final pending = <String>{};
 
-  Future<void> _importPlugin(CatalogController model) async {
-    final result = await model.importFile();
+  Future<void> _runImport(CatalogController model, {bool github = false}) async {
+    setState(() => importing = true);
+    try {
+      await _perform(context, () => _importPlugin(model, github: github));
+    } finally {
+      if (mounted) setState(() => importing = false);
+    }
+  }
+
+  void _showImportMessage(CatalogController model, String message, String? url) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        action: url == null
+            ? null
+            : SnackBarAction(
+                label: '浏览器下载',
+                onPressed: () =>
+                    _perform(context, () => model.openPluginDownload(url)),
+              ),
+      ),
+    );
+  }
+
+  Future<void> _importPlugin(CatalogController model, {required bool github}) async {
+    final result = await model.importFile(github: github);
     if (!mounted || result == null) return;
+    final downloadUrl = result['downloadUrl'] as String?;
 
     if (result['status'] == 'accepted') {
       final message = result['message'] as String? ?? '插件已登记';
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      _showImportMessage(model, message, downloadUrl);
       return;
     }
     if (result['status'] != 'needsTrust') return;
@@ -885,7 +910,7 @@ class _DirectoryState extends State<_Directory> {
 
     final message = await model.confirmPluginTrust(packageName, signers);
     if (mounted && message != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      _showImportMessage(model, message, downloadUrl);
     }
   }
 
@@ -913,18 +938,22 @@ class _DirectoryState extends State<_Directory> {
             const SizedBox(height: 16),
             ContentPanel(
               padding: EdgeInsets.zero,
-              child: _ArchiveRow(
-                icon: CupertinoIcons.folder,
-                title: '本地导入',
-                onTap: importing
-                    ? null
-                    : () async {
-                        setState(() => importing = true);
-                        await _perform(context, () => _importPlugin(model));
-                        if (mounted) setState(() => importing = false);
-                      },
+              child: Column(
+                children: [
+                  _ArchiveRow(
+                    icon: CupertinoIcons.folder,
+                    title: '本地导入',
+                    onTap: importing ? null : () => _runImport(model),
+                  ),
+                  _ArchiveRow(
+                    icon: CupertinoIcons.link,
+                    title: 'GitHub 导入',
+                    onTap: importing ? null : () => _runImport(model, github: true),
+                  ),
+                ],
               ),
             ),
+            if (importing) const LinearProgressIndicator(),
             const SizedBox(height: 22),
             const ArchiveSection(title: '已登记插件'),
             const SizedBox(height: 12),

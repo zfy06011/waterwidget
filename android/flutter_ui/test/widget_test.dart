@@ -60,6 +60,7 @@ class HostFixture {
   bool externalNetworkGranted = false;
   int capabilityUpdates = 0;
   int imports = 0;
+  int githubImports = 0;
   List<Map<String, Object>> modules = [
     {
       'id': 'builtin.water',
@@ -157,6 +158,9 @@ class HostFixture {
           return null;
         case 'import':
           imports++;
+          return null;
+        case 'importGitHub':
+          githubImports++;
           return null;
         case 'watch':
           return null;
@@ -433,6 +437,8 @@ void main() {
       expect(find.text('校园日历'), findsOneWidget);
       await tap(t, find.text('本地导入'));
       expect(host.imports, 1);
+      await tap(t, find.text('GitHub 导入'));
+      expect(host.githubImports, 1);
     },
   );
   testWidgets(

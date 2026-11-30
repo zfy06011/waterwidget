@@ -21,6 +21,8 @@ import com.water.widget.plugin.PluginCallException
 import kotlinx.coroutines.withContext
 import com.water.widget.ui.description
 import com.water.widget.ui.DashboardSection
+import com.water.widget.ui.chooseGitHubPlugin
+import com.water.widget.ui.openGitHubPluginDownload
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -43,6 +45,7 @@ class ShelfPreviewActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private var watch: Job? = null
     private var importReply: MethodChannel.Result? = null
+    private var importingApk = false
     private var fileReply: Pair<SelectedFileTarget, MethodChannel.Result>? = null
     private var choosingFile = false
 
@@ -187,7 +190,7 @@ class ShelfPreviewActivity : FlutterActivity() {
                 }
             }
             "selectPluginFile" -> {
-                if (choosingFile || importReply != null) {
+                if (choosingFile || importReply != null || importingApk) {
                     result.error("busy", "已有文件选择操作", null)
                     return
                 }
@@ -215,7 +218,10 @@ class ShelfPreviewActivity : FlutterActivity() {
                 }
             }
             "import" -> {
-                if (importReply != null || choosingFile) { result.error("busy", "已有文件选择操作", null); return }
+                if (importReply != null || choosingFile || importingApk) {
+                    result.error("busy", "已有文件选择操作", null)
+                    return
+                }
                 importReply = result
                 try {
                     startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -226,6 +232,21 @@ class ShelfPreviewActivity : FlutterActivity() {
                     importReply = null
                     result.error("picker", "设备没有可用的文件选择器", null)
                 }
+            }
+            "importGitHub" -> {
+                if (importReply != null || choosingFile || importingApk) {
+                    result.error("busy", "已有文件选择操作", null)
+                    return
+                }
+                runApkImport(result) {
+                    val asset = chooseGitHubPlugin(this) ?: return@runApkImport null
+                    importResult(registry.importGitHubPlugin(this, asset), asset.url.toString())
+                }
+            }
+            "openPluginDownload" -> async(result) {
+                val link = call.argument<String>("url") ?: error("缺少 GitHub 下载链接")
+                check(openGitHubPluginDownload(this, link)) { "无法打开 GitHub 下载链接" }
+                null
             }
             else -> result.notImplemented()
         }
@@ -241,6 +262,31 @@ class ShelfPreviewActivity : FlutterActivity() {
             catch (e: Exception) { reply.error("archive", e.localizedMessage ?: "操作失败", null) }
         }
     }
+
+    private fun runApkImport(reply: MethodChannel.Result, block: suspend () -> Any?) {
+        importingApk = true
+        async(reply) {
+            try { block() }
+            finally { importingApk = false }
+        }
+    }
+
+    private fun importResult(result: PluginImportResult, downloadUrl: String? = null): Map<String, Any?> =
+        when (result) {
+            is PluginImportResult.Accepted -> mapOf(
+                "status" to "accepted",
+                "message" to "插件已登记，请通过系统安装后启用",
+                "downloadUrl" to downloadUrl
+            )
+            is PluginImportResult.NeedsTrust -> mapOf(
+                "status" to "needsTrust",
+                "packageName" to result.packageName,
+                "signers" to result.signerCertificateSha256.sorted(),
+                "previouslyTrusted" to result.previouslyTrusted,
+                "downloadUrl" to downloadUrl
+            )
+            is PluginImportResult.Rejected -> throw IllegalArgumentException(result.reason)
+        }
 
     @Deprecated("Activity result forwarded by FlutterActivity")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -289,20 +335,8 @@ class ShelfPreviewActivity : FlutterActivity() {
         importReply = null
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) { reply.success(null); return }
-        async(reply) {
-            when (val r = registry.importPlugin(this, uri)) {
-                is PluginImportResult.Accepted -> mapOf(
-                    "status" to "accepted",
-                    "message" to "插件已登记，请通过系统安装后启用"
-                )
-                is PluginImportResult.NeedsTrust -> mapOf(
-                    "status" to "needsTrust",
-                    "packageName" to r.packageName,
-                    "signers" to r.signerCertificateSha256.sorted(),
-                    "previouslyTrusted" to r.previouslyTrusted
-                )
-                is PluginImportResult.Rejected -> throw IllegalArgumentException(r.reason)
-            }
+        runApkImport(reply) {
+            importResult(registry.importPlugin(this, uri))
         }
     }
 
