@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'archive_app.dart';
+import 'star_field.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,5 +21,5 @@ void main() {
       ], await rootBundle.loadString(entry.value));
     }
   });
-  runApp(const ArchiveApp());
+  runApp(const StarFieldApp());
 }

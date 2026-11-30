@@ -34,11 +34,9 @@ $proj = Join-Path $root 'android'
 if (-not $env:ANDROID_HOME) { $env:ANDROID_HOME = $env:ANDROID_SDK_ROOT }
 if (-not $env:ANDROID_HOME) { throw '请设置 ANDROID_HOME，指向 Android SDK 目录。' }
 if ($env:JAVA_HOME) { $env:PATH = "$env:JAVA_HOME\bin;$env:PATH" }
-if ($ArchiveUi) {
-    $Release = $true
-    if ($env:FLUTTER_ROOT) { $env:PATH = "$env:FLUTTER_ROOT\bin;$env:PATH" }
-    $flutter = (Get-Command flutter -ErrorAction Stop).Source
-}
+if ($ArchiveUi) { $Release = $true }
+if ($env:FLUTTER_ROOT) { $env:PATH = "$env:FLUTTER_ROOT\bin;$env:PATH" }
+$flutter = (Get-Command flutter -ErrorAction Stop).Source
 
 # ---- 签名凭据 ----
 # 本地文件格式（PowerShell 数据文件，不要提交）：
@@ -109,16 +107,16 @@ $gradle = Join-Path $proj 'gradlew.bat'
 $tasks = @()
 if ($Clean) { $tasks += 'clean' }
 $reportTask = 'testDebugUnitTest'
+Push-Location (Join-Path $proj 'flutter_ui')
+try {
+    & $flutter pub get
+    if ($LASTEXITCODE) { throw "Flutter 依赖解析失败，exit=$LASTEXITCODE" }
+    & $flutter analyze --no-pub lib test
+    if ($LASTEXITCODE) { throw "Flutter 静态检查失败，exit=$LASTEXITCODE" }
+    & $flutter test --no-pub
+    if ($LASTEXITCODE) { throw "Flutter 界面测试失败，exit=$LASTEXITCODE" }
+} finally { Pop-Location }
 if ($ArchiveUi) {
-    Push-Location (Join-Path $proj 'flutter_ui')
-    try {
-        & $flutter pub get
-        if ($LASTEXITCODE) { throw "Flutter 依赖解析失败，exit=$LASTEXITCODE" }
-        & $flutter analyze --no-pub lib test
-        if ($LASTEXITCODE) { throw "Flutter 静态检查失败，exit=$LASTEXITCODE" }
-        & $flutter test --no-pub
-        if ($LASTEXITCODE) { throw "Flutter 界面测试失败，exit=$LASTEXITCODE" }
-    } finally { Pop-Location }
     $reportTask = 'testReleaseUnitTest'
     $tasks += @('-PclientFixPreview=true', ':app:assembleRelease', ":app:$reportTask")
     foreach ($suite in @('builtin.BuiltinPluginsTest', 'plugin.PluginImporterTest', 'plugin.PluginClientTest', 'ui.*', 'WalletModelsTest', 'AccountDeviceMigrationTest', 'ble.DormDoor*Test')) {

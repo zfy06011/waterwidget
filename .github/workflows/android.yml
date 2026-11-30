@@ -136,6 +136,20 @@ jobs:
           test "$GITHUB_REF_NAME" = "v$version_name"
         working-directory: android
 
+      - name: Set up Flutter for the release host
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.7'
+          channel: stable
+          cache: true
+
+      - name: Verify star field Flutter module
+        run: |
+          flutter pub get
+          flutter analyze --no-pub lib test
+          flutter test --no-pub
+        working-directory: android/flutter_ui
+
       - name: Generate secrets.properties
         env:
           API_GATEWAY: ${{ secrets.API_GATEWAY }}

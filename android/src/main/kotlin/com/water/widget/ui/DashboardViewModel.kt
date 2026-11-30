@@ -26,6 +26,9 @@ data class DashboardUiState(
     val tasks: TaskUiState = TaskUiStateFactory.from(emptyList(), false, 0, emptyList()),
     val homeRefreshing: Boolean = false,
     val deviceSyncing: Boolean = false,
+    val points: Int? = null,
+    val walletBalance: Double? = null,
+    val walletMessage: String? = null,
     val waterControl: WaterControlSession? = null,
     val stoppingDeviceId: String? = null,
     val deviceStopMessage: String? = null
@@ -48,6 +51,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         reloadAccounts()
         viewModelScope.launch { LoginStatusStore.changes.collect { publish() } }
         viewModelScope.launch { WaterControlState.state.collect { publish() } }
+        viewModelScope.launch { WaterControlState.stopping.collect { publish() } }
         viewModelScope.launch {
             UsageHistoryStore.changes.collect { publish() }
         }
@@ -106,7 +110,12 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun stopDevice(deviceId: String) {
         if (_uiState.value.stoppingDeviceId != null) return
-        val account = AccountStore.getCurrent(getApplication<Application>())
+        val context = getApplication<Application>()
+        val current = WaterControlState.state.value ?: return
+        if (current.deviceId != deviceId) return
+        val account = AccountStore.list(context).firstOrNull {
+            (it.phone?.takeIf(String::isNotBlank) ?: it.uid) == current.accountKey
+        }
         val error = when {
             account == null || !account.hasAppToken() -> "请先完成设备登录"
             deviceId.isBlank() -> "请先选择设备"
@@ -117,19 +126,19 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             _uiState.update { it.copy(deviceStopMessage = error) }
             return
         }
-        val current = WaterControlState.state.value ?: return
-        val accountKey = account!!.phone?.takeIf(String::isNotBlank) ?: account.uid
-        if (current.deviceId != deviceId || current.accountKey != accountKey) return
-        val token = account.appToken
+        val token = account!!.appToken
+        if (!WaterControlState.beginStopping(current.reservationId)) return
         _uiState.update { it.copy(stoppingDeviceId = deviceId, deviceStopMessage = null) }
-        val context = getApplication<Application>()
         IlifeApi.devEndWithToken(token, account.uid, deviceId) { _, err ->
             // 收尾不依赖页面生命周期：用户离开页面后，成功停止仍应查询本次账单。
             if (err == null) {
                 WaterService.queryAfterManualStop(context, current.reservationId)
+            } else {
+                WaterControlState.finishStopping(current.reservationId)
             }
             viewModelScope.launch {
-                _uiState.update { it.copy(stoppingDeviceId = null, deviceStopMessage = err) }
+                publish()
+                _uiState.update { it.copy(deviceStopMessage = err) }
             }
         }
     }
@@ -179,10 +188,15 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                 ),
                 homeRefreshing = homeRefreshing,
                 deviceSyncing = deviceSyncing,
+                points = currentScore,
+                walletBalance = currentWalletBalance,
+                walletMessage = walletMessage,
                 waterControl = WaterControlState.state.value?.takeIf { session ->
                     session.accountKey == (current?.phone?.takeIf(String::isNotBlank) ?: current?.uid)
                 },
-                stoppingDeviceId = it.stoppingDeviceId,
+                stoppingDeviceId = WaterControlState.state.value?.takeIf { session ->
+                    WaterControlState.stopping.value == session.reservationId
+                }?.deviceId,
                 deviceStopMessage = it.deviceStopMessage
             )
         }

@@ -1,12 +1,10 @@
 # WaterWidget
 
-Android 校园服务客户端。慧生活支持取水、设备管理、账户、钱包与账单、积分任务。宿舍门禁支持授权账户的绑定管理和最近操作回执。档案版通过 Flutter 立体书架提供插件目录与收藏，普通版沿用 Android 原生首页。
+Android 校园服务客户端。普通版和档案版共用 Flutter 插件星域。慧生活提供取水、设备、钱包与账单、积分任务和账户管理，宿舍门禁提供开门及操作回执。已启用的第三方插件出现在星域中，本地和 GitHub 导入位于右上角的插件管理。
 
 ## 界面
 
-[插件书架](docs/preview/01-shelf-light.png) · [慧生活](docs/preview/02-water-plugin.png) · [宿舍门禁](docs/preview/06-door-plugin.png) · [显示偏好](docs/preview/03-profile.png)
-
-预览由离屏测试使用示例数据渲染。当前档案版版本码为 `31`。安装适用 Android 13（API 33）及以上、arm64-v8a。
+每颗星卡独立展开，可设置两个快捷功能。界面支持深浅主题、减少动效、省电及三档背景粒子强度。安装适用 Android 13（API 33）及以上、arm64-v8a。
 
 ## 工程结构
 
@@ -21,7 +19,7 @@ Android 校园服务客户端。慧生活支持取水、设备管理、账户、
 
 ## 本地构建
 
-使用 JDK 21、Android SDK（compile SDK 37、Build Tools 36.0.0、NDK 28.2.13676358）。构建档案版需要 Flutter 3.47.7 和 PowerShell 7。将 `JAVA_HOME`、`ANDROID_HOME` 配好，并将 Flutter 加到 PATH 或设置 `FLUTTER_ROOT`。
+使用 JDK 21、Android SDK（compile SDK 37、Build Tools 36.0.0、NDK 28.2.13676358）、Flutter 3.47.7 和 PowerShell 7。将 `JAVA_HOME`、`ANDROID_HOME` 配好，并将 Flutter 加到 PATH 或设置 `FLUTTER_ROOT`。
 
 在 `android` 内按需复制 [配置模板](android/secrets.properties.example) 生成本地 `secrets.properties`。模板用于离线构建及测试。需要实际服务时，请使用获授权的配置。
 

@@ -13,7 +13,13 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import android.widget.FrameLayout
+import androidx.fragment.app.FragmentActivity
+import com.water.widget.ble.DoorFailure
+import com.water.widget.flutter.StarFieldBridge
+import io.flutter.embedding.android.FlutterEngineConfigurator
+import io.flutter.embedding.android.FlutterFragment
+import io.flutter.embedding.engine.FlutterEngine
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -35,11 +41,7 @@ import com.water.widget.ui.UsageHistoryStore
 import com.water.widget.ui.WaterBillUiStateFactory
 import kotlinx.coroutines.launch
 
-/**
- * Compose 版主页入口。
- * 继续复用原有账户、设备、Widget 与磁贴逻辑，只替换主界面的呈现层。
- */
-class ConfigActivity : ComponentActivity() {
+class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
     companion object {
         const val EXTRA_OPEN_WATER_RECOVERY = "com.water.widget.EXTRA_OPEN_WATER_RECOVERY"
 
@@ -76,7 +78,13 @@ class ConfigActivity : ComponentActivity() {
     private var hasLoadedHistory = false
     private var deviceSyncGeneration = 0
     private var destroyed = false
-    private var launcherForwarded = false
+    private var starBridge: StarFieldBridge? = null
+    private var starRecovery = false
+    private var recentBills = emptyList<Map<String, String>>()
+    private var recentBillsMessage: String? = null
+    private var recentBillOwner: String? = null
+    private val starFragment get() =
+        supportFragmentManager.findFragmentByTag("star-field") as? FlutterFragment
     private var notificationRequestInFlight = false
     private val requestNotifications = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -97,69 +105,76 @@ class ConfigActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         bleRequestInFlight = savedInstanceState?.getBoolean(KEY_BLE_REQUEST_IN_FLIGHT) == true
         val section = archiveSection
-        if (BuildConfig.ARCHIVE_UI && section == null &&
-            !intent.getBooleanExtra(EXTRA_OPEN_WATER_RECOVERY, false) &&
-            (intent.action == Intent.ACTION_MAIN || intent.action == null)) {
-            launcherForwarded = true
-            // A second launcher tap should resume the existing checkout or login page.
-            if (isTaskRoot || intent.action != Intent.ACTION_MAIN) {
-                startActivity(Intent().setClassName(this, "com.water.widget.flutter.ShelfPreviewActivity"))
-            }
-            finish()
-            return
-        }
         UI.applySystemBarAppearance(this, ThemeSettings.isDark(this))
         AppNotifications.ensureChannels(this)
-        setContent {
-            WaterTheme(mode = ThemeSettings.mode(this)) {
-                val state by viewModel.uiState.collectAsStateWithLifecycle()
-                val dormDoorState by dormDoorViewModel.state.collectAsStateWithLifecycle()
-                DashboardScreen(
-                    archiveSection = section,
-                    onArchiveBack = ::finish,
-                    state = state,
-                    onStopDevice = viewModel::stopDevice,
-                    onLogin = { startActivity(Intent(this, LoginActivity::class.java)) },
-                    onAccounts = { startActivity(Intent(this, AccountsActivity::class.java)) },
-                    themeMode = ThemeSettings.mode(this),
-                    onThemeModeChange = { mode ->
-                        ThemeSettings.setMode(this, mode)
-                        UI.applySystemBarAppearance(this, ThemeSettings.isDark(this))
-                        recreate()
-                    },
-                    onRunTasks = { runWithNotificationPermission(::runTasksInHome) },
-                    onScores = { startActivity(Intent(this, ScoreActivity::class.java)) },
-                    onWallet = { startActivity(Intent(this, WalletActivity::class.java)) },
-                    // 「宿舍门禁」是唯一入口：手机号 + 短信验证码 → 自动获取门锁。
-                    onOfficialLogin = {
-                        startActivity(com.water.widget.campus.OfficialLoginActivity.intent(this))
-                    },
-                    doorBindingSubtitle = dormDoorState.bindingSummary,
-                    dormDoor = dormDoorState,
-                    onDormDoorUnlock = {
-                        if (missingDoorPermissions().isEmpty()) dormDoorViewModel.requestUnlock()
-                        else requestDoorPermissions()
-                    },
-                    onDormDoorPermission = { requestDoorPermissions() },
-                    onDormDoorEnableBluetooth = ::requestEnableBluetooth,
-                    onDormDoorManage = {
-                        startActivity(com.water.widget.campus.OfficialLoginActivity.intent(this))
-                    },
-                    onSelectAccount = { phone -> switchAccount(phone) },
-                    onFetchDevices = { fetchDevices(showFeedback = true, showProgress = true) },
-                    onRefreshHome = ::refreshHome,
-                    onAddDevice = { openAddDevice() },
-                    onEditDevice = { deviceId, alias, note -> editDevice(deviceId, alias, note) },
-                    onRemoveDevice = { deviceId -> removeDevice(deviceId) },
-                    onSelectDevice = { deviceId -> selectControlCenterDevice(deviceId) },
-                    onOpenDeviceDetail = { deviceId ->
-                        startActivity(DeviceDetailActivity.intent(this, deviceId))
-                    },
-                    onTogglePin = { deviceId -> toggleDevicePin(deviceId) },
-                    onStartDevice = { deviceId ->
-                        runWithNotificationPermission { startDevice(deviceId) }
-                    }
-                )
+        if (section == null && intent.action != Intent.ACTION_VIEW) {
+            setContentView(FrameLayout(this).apply { id = R.id.star_field_container })
+            if (starFragment == null) {
+                val fragment = FlutterFragment.withNewEngine()
+                    .shouldAutomaticallyHandleOnBackPressed(true)
+                    .shouldDelayFirstAndroidViewDraw(true)
+                    .build<FlutterFragment>()
+                supportFragmentManager.beginTransaction()
+                    .add(R.id.star_field_container, fragment, "star-field").commit()
+            }
+            lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    launch { viewModel.uiState.collect { starBridge?.updateSnapshot() } }
+                    launch { dormDoorViewModel.state.collect { starBridge?.updateSnapshot() } }
+                }
+            }
+        } else {
+            setContent {
+                WaterTheme(mode = ThemeSettings.mode(this)) {
+                    val state by viewModel.uiState.collectAsStateWithLifecycle()
+                    val dormDoorState by dormDoorViewModel.state.collectAsStateWithLifecycle()
+                    DashboardScreen(
+                        archiveSection = section,
+                        onArchiveBack = ::finish,
+                        state = state,
+                        onStopDevice = viewModel::stopDevice,
+                        onLogin = { startActivity(Intent(this, LoginActivity::class.java)) },
+                        onAccounts = { startActivity(Intent(this, AccountsActivity::class.java)) },
+                        themeMode = ThemeSettings.mode(this),
+                        onThemeModeChange = { mode ->
+                            ThemeSettings.setMode(this, mode)
+                            UI.applySystemBarAppearance(this, ThemeSettings.isDark(this))
+                            recreate()
+                        },
+                        onRunTasks = { runWithNotificationPermission(::runTasksInHome) },
+                        onScores = { startActivity(Intent(this, ScoreActivity::class.java)) },
+                        onWallet = { startActivity(Intent(this, WalletActivity::class.java)) },
+                        // 「宿舍门禁」是唯一入口：手机号 + 短信验证码 → 自动获取门锁。
+                        onOfficialLogin = {
+                            startActivity(com.water.widget.campus.OfficialLoginActivity.intent(this))
+                        },
+                        doorBindingSubtitle = dormDoorState.bindingSummary,
+                        dormDoor = dormDoorState,
+                        onDormDoorUnlock = {
+                            if (missingDoorPermissions().isEmpty()) dormDoorViewModel.requestUnlock()
+                            else requestDoorPermissions()
+                        },
+                        onDormDoorPermission = { requestDoorPermissions() },
+                        onDormDoorEnableBluetooth = ::requestEnableBluetooth,
+                        onDormDoorManage = {
+                            startActivity(com.water.widget.campus.OfficialLoginActivity.intent(this))
+                        },
+                        onSelectAccount = { phone -> switchAccount(phone) },
+                        onFetchDevices = { fetchDevices(showFeedback = true, showProgress = true) },
+                        onRefreshHome = ::refreshHome,
+                        onAddDevice = { openAddDevice() },
+                        onEditDevice = { deviceId, alias, note -> editDevice(deviceId, alias, note) },
+                        onRemoveDevice = { deviceId -> removeDevice(deviceId) },
+                        onSelectDevice = { deviceId -> selectControlCenterDevice(deviceId) },
+                        onOpenDeviceDetail = { deviceId ->
+                            startActivity(DeviceDetailActivity.intent(this, deviceId))
+                        },
+                        onTogglePin = { deviceId -> toggleDevicePin(deviceId) },
+                        onStartDevice = { deviceId ->
+                            runWithNotificationPermission { startDevice(deviceId) }
+                        }
+                    )
+                }
             }
         }
         observeTaskCompletion()
@@ -175,6 +190,7 @@ class ConfigActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        starFragment?.onNewIntent(intent)
         consumeRecoveryIntent(intent)
     }
 
@@ -182,6 +198,10 @@ class ConfigActivity : ComponentActivity() {
         val openedForRecovery = intent.getBooleanExtra(EXTRA_OPEN_WATER_RECOVERY, false)
         if (openedForRecovery) {
             intent.removeExtra(EXTRA_OPEN_WATER_RECOVERY)
+            if (starFragment != null || archiveSection == null && intent.action != Intent.ACTION_VIEW) {
+                starRecovery = true
+                starBridge?.recoverWater()
+            }
             ui.post { toast("控制中心出水失败，请检查用水登录信息、设备与签约状态") }
         }
     }
@@ -193,7 +213,12 @@ class ConfigActivity : ComponentActivity() {
         dormDoorViewModel.refresh()
         if (archiveSection == DashboardSection.DOOR) requestDoorPermissions(automatic = true)
         val accountChanged = viewModel.reloadAccounts()
+        if (accountChanged) {
+            recentBills = emptyList()
+            recentBillsMessage = null
+        }
         if (accountChanged || !hasLoadedHistory) refreshRecentWaterBills()
+        starBridge?.updateSnapshot()
         refreshCurrentScore()
         updateWidgets()
         fetchDevices(showFeedback = false)
@@ -203,9 +228,124 @@ class ConfigActivity : ComponentActivity() {
         destroyed = true
         scoreGeneration++
         historyGeneration++
-        if (!launcherForwarded) invalidateDeviceSync()
+        invalidateDeviceSync()
+        starBridge?.close()
+        starBridge = null
         ui.removeCallbacksAndMessages(null)
         super.onDestroy()
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        starBridge = StarFieldBridge(this, flutterEngine)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        starBridge?.close()
+        starBridge = null
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        starFragment?.onPostResume()
+    }
+
+    @Deprecated("Forward legacy picker results to Flutter")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        starFragment?.onActivityResult(requestCode, resultCode, data)
+        starBridge?.onActivityResult(requestCode, resultCode, data)
+    }
+
+    @Deprecated("Forward Android permissions to Flutter")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        starFragment?.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        starFragment?.onUserLeaveHint()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        starFragment?.onTrimMemory(level)
+    }
+
+    internal fun takeStarRecovery(): Boolean = starRecovery.also { starRecovery = false }
+
+    internal fun starSnapshot(): Map<String, Any?> {
+        val state = viewModel.uiState.value
+        val summary = state.summary
+        val door = dormDoorViewModel.state.value
+        val session = WaterControlState.state.value
+        val account = AccountStore.getCurrent(this)
+        return mapOf(
+            "accountTitle" to summary.accountTitle, "accountSubtitle" to summary.accountSubtitle,
+            "hasAccount" to summary.hasAccount, "hasAppToken" to summary.hasAppToken,
+            "accounts" to state.accounts.map { mapOf(
+                "id" to it.phone, "title" to it.title, "subtitle" to it.subtitle,
+                "detail" to it.tokenSummary, "selected" to it.isCurrent
+            ) },
+            "devices" to summary.devices.map { mapOf(
+                "id" to it.id, "name" to it.name, "note" to it.note,
+                "selected" to it.isControlCenterDevice
+            ) },
+            "deviceSyncing" to state.deviceSyncing, "refreshing" to state.homeRefreshing,
+            "session" to session?.let { mapOf(
+                "starting" to it.starting, "startedAt" to it.startedAtMillis,
+                "device" to (summary.devices.firstOrNull { device -> device.id == it.deviceId }?.name ?: "正在使用的设备")
+            ) },
+            "stopping" to (state.stoppingDeviceId != null), "stopMessage" to state.deviceStopMessage,
+            "todayWater" to summary.usage.todayWaterText.takeIf { summary.usage.showWaterEstimate },
+            "walletBalance" to state.walletBalance, "walletMessage" to state.walletMessage,
+            "bills" to recentBills.takeIf { account?.phone == recentBillOwner }.orEmpty(),
+            "billsMessage" to recentBillsMessage.takeIf { account?.phone == recentBillOwner },
+            "pendingRecharge" to (PendingRechargeOrders.read(this, account?.phone.orEmpty()) != null),
+            "points" to state.points,
+            "tasks" to mapOf("running" to state.tasks.running, "canRun" to state.tasks.canRun,
+                "summary" to state.tasks.summary, "logs" to state.tasks.logs.takeLast(12)),
+            "door" to mapOf(
+                "bound" to door.hasBinding, "label" to door.label, "battery" to door.batteryText,
+                "needsPermission" to door.needsPermission, "needsBluetooth" to door.needsBluetooth,
+                "action" to door.action.name, "message" to door.message,
+                "receipts" to door.stats.attempts.asReversed().map {
+                    mapOf("status" to when {
+                        it.opened -> "已确认"
+                        it.failure == DoorFailure.UNCONFIRMED -> "未确认"
+                        else -> "失败"
+                    }, "elapsedMillis" to it.elapsedMillis)
+                }
+            )
+        )
+    }
+
+    internal fun starAction(action: String?, id: String?) {
+        when (action) {
+            "refresh" -> refreshHome()
+            "login" -> startActivity(Intent(this, LoginActivity::class.java))
+            "accounts" -> startActivity(Intent(this, AccountsActivity::class.java))
+            "selectAccount" -> switchAccount(requireNotNull(id))
+            "addDevice" -> openAddDevice()
+            "deviceDetail" -> startActivity(DeviceDetailActivity.intent(this, requireNotNull(id)))
+            "selectDevice" -> selectControlCenterDevice(requireNotNull(id))
+            "startWater" -> {
+                val device = viewModel.uiState.value.summary.devices.firstOrNull { it.isControlCenterDevice }
+                runWithNotificationPermission { startDevice(device?.id.orEmpty()) }
+            }
+            "stopWater" -> WaterControlState.state.value?.let { viewModel.stopDevice(it.deviceId) }
+            "wallet" -> startActivity(Intent(this, WalletActivity::class.java))
+            "records" -> startActivity(Intent(this, ScoreActivity::class.java))
+            "tasks" -> runWithNotificationPermission(::runTasksInHome)
+            "doorBinding" -> startActivity(com.water.widget.campus.OfficialLoginActivity.intent(this))
+            "doorPermission" -> requestDoorPermissions()
+            "doorBluetooth" -> requestEnableBluetooth()
+            "doorOpen" -> {
+                if (missingDoorPermissions().isEmpty()) dormDoorViewModel.requestUnlock()
+                else requestDoorPermissions()
+            }
+            else -> error("当前版本没有此入口")
+        }
     }
 
     /** 页面只发送启动请求，真正的任务生命周期由 TaskForegroundService 持有。 */
@@ -323,6 +463,8 @@ class ConfigActivity : ComponentActivity() {
             toast("账号不存在")
             return
         }
+        recentBills = emptyList()
+        recentBillsMessage = null
         toast("已切换到 $account")
         refreshRecentWaterBills()
         refreshCurrentScore()
@@ -419,12 +561,21 @@ class ConfigActivity : ComponentActivity() {
         val token = account?.appToken?.takeIf(String::isNotBlank)
         val accountKey = account?.phone?.takeIf(String::isNotBlank) ?: account?.uid
         if (token == null || accountKey.isNullOrBlank()) {
+            recentBills = emptyList()
+            recentBillsMessage = null
             viewModel.setHistorySyncNote("仅统计已获取的记录")
             return
         }
-        fun isCurrent(): Boolean = !destroyed && generation == historyGeneration &&
-            AccountStore.getCurrent(this)?.phone == account.phone
-        fun failed() = viewModel.setHistorySyncNote("部分记录未同步，下拉可重试")
+        fun isCurrent(): Boolean {
+            val current = AccountStore.getCurrent(this)
+            return !destroyed && generation == historyGeneration && current != null &&
+                current.phone == account.phone && current.appToken == token
+        }
+        recentBillOwner = account.phone
+        fun failed() {
+            recentBillsMessage = "部分账单暂不可用，请刷新重试"
+            viewModel.setHistorySyncNote("部分记录未同步，下拉可重试")
+        }
         // 列表仅提供最近 20 笔订单；逐笔读详情才能包含积分抵扣，不阻塞余额展示。
         fun loadDetails(ids: List<String>, index: Int) {
             if (!isCurrent()) return
@@ -441,6 +592,11 @@ class ConfigActivity : ComponentActivity() {
                         return@runOnUiThread
                     }
                     val consumption = try {
+                        val payment = WaterBillUiStateFactory.payment(json, id)
+                        recentBills = recentBills.map { row ->
+                            if (row["id"] == id) row + ("amount" to payment.totalText) else row
+                        }
+                        starBridge?.updateSnapshot()
                         WaterBillUiStateFactory.consumption(json, id)
                     } catch (_: IllegalArgumentException) {
                         failed()
@@ -460,7 +616,11 @@ class ConfigActivity : ComponentActivity() {
                     return@runOnUiThread
                 }
                 val ids = try {
-                    WaterBillUiStateFactory.records(json).map { it.id }
+                    val records = WaterBillUiStateFactory.records(json)
+                    recentBills = records.map { mapOf("id" to it.id, "title" to it.title, "time" to it.timeText) }
+                    recentBillsMessage = null
+                    starBridge?.updateSnapshot()
+                    records.map { it.id }
                 } catch (_: IllegalArgumentException) {
                     failed()
                     return@runOnUiThread

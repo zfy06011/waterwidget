@@ -1,5 +1,7 @@
 package com.water.widget.flutter
 
+import android.app.Activity.RESULT_OK
+import android.content.Context
 import android.content.Intent
 import com.water.widget.AccountStore
 import com.water.widget.PendingRechargeOrders
@@ -23,7 +25,6 @@ import com.water.widget.ui.description
 import com.water.widget.ui.DashboardSection
 import com.water.widget.ui.chooseGitHubPlugin
 import com.water.widget.ui.openGitHubPluginDownload
-import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -37,11 +38,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 
-/** Visual shell. The bridge only opens existing business screens; it never executes their actions. */
-class ShelfPreviewActivity : FlutterActivity() {
+internal class StarFieldBridge(private val activity: ConfigActivity, engine: FlutterEngine) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val registry by lazy { PluginRegistry(applicationContext) }
-    private val prefs by lazy { getSharedPreferences("waterwidget_archive_ui", MODE_PRIVATE) }
+    private val registry by lazy { PluginRegistry(activity.applicationContext) }
+    private val prefs by lazy { activity.getSharedPreferences("waterwidget_archive_ui", Context.MODE_PRIVATE) }
     private var channel: MethodChannel? = null
     private var watch: Job? = null
     private var importReply: MethodChannel.Result? = null
@@ -49,10 +49,7 @@ class ShelfPreviewActivity : FlutterActivity() {
     private var fileReply: Pair<SelectedFileTarget, MethodChannel.Result>? = null
     private var choosingFile = false
 
-    override fun getInitialRoute() = "/"
-
-    override fun configureFlutterEngine(engine: FlutterEngine) {
-        super.configureFlutterEngine(engine)
+    init {
         channel = MethodChannel(engine.dartExecutor.binaryMessenger, "waterwidget/archive").also {
             it.setMethodCallHandler(::handle)
         }
@@ -63,6 +60,36 @@ class ShelfPreviewActivity : FlutterActivity() {
 
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            "starSnapshot" -> result.success(activity.starSnapshot())
+            "starCards" -> async(result) {
+                val id = call.argument<String>("id") ?: error("缺少插件标识")
+                require(registry.installedPlugins().any { it.packageName == id && it.enabled && it.trusted }) {
+                    "请启用并信任插件"
+                }
+                when (val cards = registry.fetchCards(id)) {
+                    is PluginResult.Success -> cards.cards.map {
+                        mapOf("id" to it.id, "title" to it.title, "description" to it.body)
+                    }
+                    is PluginResult.Failure -> error(cards.reason.description())
+                }
+            }
+            "starAction" -> async(result) {
+                activity.starAction(call.argument<String>("action"), call.argument<String>("id"))
+                null
+            }
+            "starPreferences" -> {
+                val shortcuts = call.argument<List<String>>("shortcuts").orEmpty()
+                    .filter { '|' in it }.distinct().groupBy { it.substringBefore('|') }
+                    .values.flatMap { it.take(2) }
+                val expanded = call.argument<List<String>>("expanded").orEmpty().distinct()
+                val intensity = call.argument<String>("intensity").takeIf { it in setOf("soft", "normal", "vivid") } ?: "normal"
+                prefs.edit().putString("starShortcuts", JSONArray(shortcuts).toString())
+                    .putString("starExpanded", JSONArray(expanded).toString())
+                    .putString("starMigratedCards", JSONArray(call.argument<List<String>>("migratedCards").orEmpty()).toString())
+                    .putBoolean("starPower", call.argument<Boolean>("power") == true)
+                    .putString("starIntensity", intensity).apply()
+                result.success(null)
+            }
             "bootstrap" -> {
                 val saved = runCatching { JSONArray(prefs.getString("favorites", "[]")) }.getOrElse { JSONArray() }
                 val original = List(saved.length()) { saved.optString(it) }
@@ -70,8 +97,8 @@ class ShelfPreviewActivity : FlutterActivity() {
                 if (favorites != original) {
                     prefs.edit().putString("favorites", JSONArray(favorites).toString()).apply()
                 }
-                val account = AccountStore.getCurrent(this)
-                val pending = PendingRechargeOrders.read(this, account?.phone.orEmpty()) != null
+                val account = AccountStore.getCurrent(activity)
+                val pending = PendingRechargeOrders.read(activity, account?.phone.orEmpty()) != null
                 result.success(mapOf(
                     "books" to builtinPlugins().mapIndexed { index, plugin ->
                         mapOf("id" to plugin.id, "title" to plugin.title.removeSuffix("（内置）"),
@@ -80,7 +107,14 @@ class ShelfPreviewActivity : FlutterActivity() {
                             "features" to plugin.cards.map { mapOf("id" to it.id, "title" to it.title, "description" to it.body) })
                     },
                     "favorites" to favorites, "pendingRecharge" to pending,
-                    "theme" to ThemeSettings.mode(this).storageValue, "reduced" to prefs.getBoolean("reduced", false),
+                    "starShortcuts" to readStarList("starShortcuts"),
+                    "starExpanded" to readStarList("starExpanded"),
+                    "starMigratedCards" to readStarList("starMigratedCards"),
+                    "starPower" to prefs.getBoolean("starPower", false),
+                    "starIntensity" to prefs.getString("starIntensity", "normal"),
+                    "snapshot" to activity.starSnapshot(),
+                    "recovery" to activity.takeStarRecovery(),
+                    "theme" to ThemeSettings.mode(activity).storageValue, "reduced" to prefs.getBoolean("reduced", false),
                     "water" to (WaterControlState.state.value != null), "version" to BuildConfig.VERSION_NAME
                 ))
             }
@@ -120,7 +154,7 @@ class ShelfPreviewActivity : FlutterActivity() {
             }
             "theme" -> {
                 val mode = AppThemeMode.fromStorage(call.argument("value"))
-                ThemeSettings.setMode(this, mode)
+                ThemeSettings.setMode(activity, mode)
                 result.success(null)
             }
             "motion" -> {
@@ -177,15 +211,15 @@ class ShelfPreviewActivity : FlutterActivity() {
                     "water.start" -> section(DashboardSection.WATER)
                     "water.devices" -> section(DashboardSection.DEVICES)
                     "water.tasks" -> section(DashboardSection.TASKS)
-                    "water.wallet" -> Intent(this, WalletActivity::class.java)
+                    "water.wallet" -> Intent(activity, WalletActivity::class.java)
                     "door.open", "door.battery", "door.binding" -> section(DashboardSection.DOOR)
                     "door.history" -> section(DashboardSection.HISTORY)
-                    "water.account", "account" -> Intent(this, AccountsActivity::class.java)
+                    "water.account", "account" -> Intent(activity, AccountsActivity::class.java)
                     else -> null
                 }
                 if (screen == null) result.error("destination", "当前版本没有此入口", null)
                 else {
-                    try { startActivity(screen); result.success(null) }
+                    try { activity.startActivity(screen); result.success(null) }
                     catch (_: android.content.ActivityNotFoundException) { result.error("destination", "此页面暂不可用", null) }
                 }
             }
@@ -205,7 +239,7 @@ class ShelfPreviewActivity : FlutterActivity() {
                         val target = registry.selectedFileTarget(id)
                             ?: throw SecurityException("请先启用插件，并确认其支持文件协议及已授权")
                         fileReply = target to result
-                        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
                             type = "*/*"
                         }, 7614)
@@ -224,7 +258,7 @@ class ShelfPreviewActivity : FlutterActivity() {
                 }
                 importReply = result
                 try {
-                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
                         type = "application/vnd.android.package-archive"
                     }, 7613)
@@ -239,13 +273,13 @@ class ShelfPreviewActivity : FlutterActivity() {
                     return
                 }
                 runApkImport(result) {
-                    val asset = chooseGitHubPlugin(this) ?: return@runApkImport null
-                    importResult(registry.importGitHubPlugin(this, asset), asset.url.toString())
+                    val asset = chooseGitHubPlugin(activity) ?: return@runApkImport null
+                    importResult(registry.importGitHubPlugin(activity, asset), asset.url.toString())
                 }
             }
             "openPluginDownload" -> async(result) {
                 val link = call.argument<String>("url") ?: error("缺少 GitHub 下载链接")
-                check(openGitHubPluginDownload(this, link)) { "无法打开 GitHub 下载链接" }
+                check(openGitHubPluginDownload(activity, link)) { "无法打开 GitHub 下载链接" }
                 null
             }
             else -> result.notImplemented()
@@ -253,7 +287,7 @@ class ShelfPreviewActivity : FlutterActivity() {
     }
 
     private fun section(page: DashboardSection) =
-        Intent(this, ConfigActivity::class.java).putExtra("archive.section", page.name)
+        Intent(activity, ConfigActivity::class.java).putExtra("archive.section", page.name)
 
     private fun async(reply: MethodChannel.Result, block: suspend () -> Any?) {
         scope.launch {
@@ -288,9 +322,7 @@ class ShelfPreviewActivity : FlutterActivity() {
             is PluginImportResult.Rejected -> throw IllegalArgumentException(result.reason)
         }
 
-    @Deprecated("Activity result forwarded by FlutterActivity")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == 7614) {
             val (target, reply) = fileReply ?: return
             fileReply = null
@@ -307,8 +339,8 @@ class ShelfPreviewActivity : FlutterActivity() {
                         "插件身份或授权已变化，请重新选择"
                     }
                     val (bytes, mime) = withContext(Dispatchers.IO) {
-                        val mime = SelectedPluginFile.safeMimeType(contentResolver.getType(uri))
-                        val input = contentResolver.openInputStream(uri)
+                        val mime = SelectedPluginFile.safeMimeType(activity.contentResolver.getType(uri))
+                        val input = activity.contentResolver.openInputStream(uri)
                             ?: error("无法读取所选文件")
                         input.use { SelectedPluginFile.readBounded(it) } to mime
                     }
@@ -336,14 +368,28 @@ class ShelfPreviewActivity : FlutterActivity() {
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) { reply.success(null); return }
         runApkImport(reply) {
-            importResult(registry.importPlugin(this, uri))
+            importResult(registry.importPlugin(activity, uri))
         }
     }
 
-    override fun onDestroy() {
+    private fun readStarList(key: String): List<String>? {
+        val saved = prefs.getString(key, null) ?: return null
+        return runCatching { JSONArray(saved) }.getOrNull()?.let { list ->
+            List(list.length()) { list.optString(it) }.filter(String::isNotBlank)
+        }
+    }
+
+    fun updateSnapshot() {
+        channel?.invokeMethod("starSnapshot", activity.starSnapshot())
+    }
+
+    fun recoverWater() {
+        channel?.invokeMethod("starRecovery", null)
+    }
+
+    fun close() {
         channel?.setMethodCallHandler(null)
         channel = null
         scope.cancel()
-        super.onDestroy()
     }
 }

@@ -116,7 +116,7 @@ class _ArchiveLibraryState extends State<ArchiveLibrary> {
   }
 
   void _manage() => Navigator.of(context)
-      .push(_paperRoute<void>(context, (context) => _Directory(model: model)));
+      .push(_paperRoute<void>(context, (context) => PluginDirectory(model: model)));
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -809,14 +809,16 @@ class _Bookmark extends StatelessWidget {
   }
 }
 
-class _Directory extends StatefulWidget {
-  const _Directory({required this.model});
+class PluginDirectory extends StatefulWidget {
+  const PluginDirectory({super.key, required this.model, this.onOpenPlugin, this.frame});
   final CatalogController model;
+  final ValueChanged<ShelfEntry>? onOpenPlugin;
+  final Widget Function(BuildContext, List<Widget>)? frame;
   @override
-  State<_Directory> createState() => _DirectoryState();
+  State<PluginDirectory> createState() => _DirectoryState();
 }
 
-class _DirectoryState extends State<_Directory> {
+class _DirectoryState extends State<PluginDirectory> {
   bool importing = false;
   String search = '';
   final pending = <String>{};
@@ -925,9 +927,7 @@ class _DirectoryState extends State<_Directory> {
               b.title.toLowerCase().contains(search.toLowerCase()) ||
               b.id.toLowerCase().contains(search.toLowerCase()),
         );
-        return _PageFrame(
-          title: '插件管理',
-          children: [
+        final children = <Widget>[
             TextField(
               onChanged: (v) => setState(() => search = v),
               decoration: const InputDecoration(
@@ -977,6 +977,8 @@ class _DirectoryState extends State<_Directory> {
                       ].join(' · '),
                       onTap: b.status == '待安装'
                           ? null
+                          : widget.onOpenPlugin != null
+                          ? () => widget.onOpenPlugin!(b)
                           : () => Navigator.of(context).push(
                               _paperRoute<void>(
                                 context,
@@ -1006,8 +1008,9 @@ class _DirectoryState extends State<_Directory> {
                 ],
               ),
             ),
-          ],
-        );
+        ];
+        return widget.frame?.call(context, children) ??
+            _PageFrame(title: '插件管理', children: children);
       },
     );
   }

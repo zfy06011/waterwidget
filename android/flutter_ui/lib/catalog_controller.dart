@@ -6,9 +6,10 @@ import 'package:flutter/services.dart';
 import 'archive/archive_entry.dart';
 
 class CatalogController extends ChangeNotifier {
-  CatalogController() {
+  CatalogController({this.starMode = false}) {
     channel.setMethodCallHandler(_event);
   }
+  final bool starMode;
   static const channel = MethodChannel('waterwidget/archive');
   List<ShelfEntry> builtin = const [];
   List<ShelfEntry> extensions = const [];
@@ -27,6 +28,17 @@ class CatalogController extends ChangeNotifier {
   List<ArchiveFeature>? externalCards;
   bool _alive = true;
   int _generation = 0;
+  Map<Object?, Object?> snapshot = const {};
+  bool recoverWater = false;
+  bool power = false;
+  String intensity = 'normal';
+  Set<String> expanded = {};
+  List<String> shortcuts = const [];
+  Set<String> migratedCards = {};
+  final starCards = <String, List<ArchiveFeature>>{};
+  final starCardErrors = <String, String>{};
+  final _loadingStars = <String>{};
+  bool _starPreferencesLoaded = false;
 
   List<ShelfEntry> get books => [
     ...builtin,
@@ -39,7 +51,11 @@ class CatalogController extends ChangeNotifier {
 
   Future<void> _event(MethodCall call) async {
     if (!_alive) return;
-    if (call.method == 'water') {
+    if (call.method == 'starSnapshot' && call.arguments is Map) {
+      snapshot = Map<Object?, Object?>.from(call.arguments as Map);
+    } else if (call.method == 'starRecovery') {
+      recoverWater = true;
+    } else if (call.method == 'water') {
       waterActive = call.arguments == true;
     } else if (call.method == 'cards') {
       final data = call.arguments as Map;
@@ -49,8 +65,12 @@ class CatalogController extends ChangeNotifier {
         for (final item in data['features'] as List? ?? const [])
           ArchiveFeature.fromMap(item as Map<Object?, Object?>),
       ];
+      final id = watched!;
+      if (starMode && cardError == null) {
+        await _storeStarCards(id, externalCards!);
+      }
     }
-    notifyListeners();
+    if (_alive) notifyListeners();
   }
 
   Future<void> refresh() async {
@@ -63,6 +83,34 @@ class CatalogController extends ChangeNotifier {
       }
       builtin = _readBooks(data['books'] as List);
       favorites = List<String>.from(data['favorites'] as List? ?? []);
+      if (starMode) {
+        snapshot = Map<Object?, Object?>.from(data['snapshot'] as Map? ?? {});
+        recoverWater = recoverWater || data['recovery'] == true;
+        if (!_starPreferencesLoaded) {
+          _starPreferencesLoaded = true;
+          power = data['starPower'] == true;
+          intensity = data['starIntensity'] as String? ?? 'normal';
+          expanded = Set<String>.from(data['starExpanded'] as List? ?? []);
+          migratedCards = Set<String>.from(
+            data['starMigratedCards'] as List? ?? [],
+          );
+          final saved = data['starShortcuts'] as List?;
+          if (saved == null) {
+            shortcuts = [
+              for (final plugin in builtin)
+                ...favorites
+                    .where(
+                      (key) => plugin.features.any(
+                        (feature) => keyFor(plugin.id, feature.id) == key,
+                      ),
+                    )
+                    .take(2),
+            ];
+          } else {
+            shortcuts = List<String>.from(saved);
+          }
+        }
+      }
       theme = ThemeMode.values.firstWhere(
         (item) => item.name == data['theme'],
         orElse: () => ThemeMode.system,
@@ -99,7 +147,17 @@ class CatalogController extends ChangeNotifier {
       final remaining = favorites
           .where((key) => known.contains(key.split('|').first))
           .toList();
-      if (remaining.length != favorites.length) await _saveFavorites(remaining);
+      if (!starMode && remaining.length != favorites.length) {
+        await _saveFavorites(remaining);
+      }
+      if (starMode) {
+        final enabled = extensions
+            .where((entry) => entry.enabled)
+            .map((entry) => entry.id)
+            .toSet();
+        starCards.removeWhere((id, _) => !enabled.contains(id));
+        starCardErrors.removeWhere((id, _) => !enabled.contains(id));
+      }
     } on Exception catch (_) {
       if (!_alive || current != _generation) return;
       catalogError = '暂时无法读取外部插件';
@@ -172,9 +230,9 @@ class CatalogController extends ChangeNotifier {
   }
 
   Future<List<ArchiveFeature>?> selectPluginFile(String id) async {
-    final rows = await channel.invokeListMethod<Object?>(
-      'selectPluginFile', {'id': id},
-    );
+    final rows = await channel.invokeListMethod<Object?>('selectPluginFile', {
+      'id': id,
+    });
     if (rows == null) return null;
     return [
       for (final row in rows)
@@ -195,7 +253,10 @@ class CatalogController extends ChangeNotifier {
 
   Future<void> cancelPluginTrust() => channel.invokeMethod<void>('cancelTrust');
 
-  Future<String?> confirmPluginTrust(String packageName, List<String> signers) async {
+  Future<String?> confirmPluginTrust(
+    String packageName,
+    List<String> signers,
+  ) async {
     final message = await channel.invokeMethod<String>('trust', {
       'packageName': packageName,
       'signers': signers,
@@ -206,6 +267,95 @@ class CatalogController extends ChangeNotifier {
 
   Future<void> nativePage(String id) =>
       channel.invokeMethod<void>('open', {'id': id});
+
+  Future<void> starAction(String action, [String? id]) =>
+      channel.invokeMethod<void>('starAction', {'action': action, 'id': id});
+
+  Future<void> _saveStarPreferences() =>
+      channel.invokeMethod<void>('starPreferences', {
+        'shortcuts': shortcuts,
+        'expanded': expanded.toList(),
+        'migratedCards': migratedCards.toList(),
+        'power': power,
+        'intensity': intensity,
+      });
+
+  Future<void> setStarPreferences({
+    bool? lowPower,
+    String? particleIntensity,
+  }) async {
+    power = lowPower ?? power;
+    intensity = particleIntensity ?? intensity;
+    notifyListeners();
+    await _saveStarPreferences();
+  }
+
+  Future<void> toggleExpanded(String id) async {
+    if (!expanded.remove(id)) expanded.add(id);
+    notifyListeners();
+    await _saveStarPreferences();
+    if (expanded.contains(id) &&
+        book(id)?.enabled == true &&
+        !id.startsWith('builtin.')) {
+      await ensureStarCards(id);
+    }
+  }
+
+  Future<bool> toggleShortcut(String id, String feature) async {
+    final key = keyFor(id, feature);
+    if (shortcuts.contains(key)) {
+      shortcuts = shortcuts.where((value) => value != key).toList();
+    } else {
+      if (shortcuts.where((value) => value.startsWith('$id|')).length >= 2) {
+        return false;
+      }
+      shortcuts = [...shortcuts, key];
+    }
+    notifyListeners();
+    await _saveStarPreferences();
+    return true;
+  }
+
+  Future<void> _storeStarCards(String id, List<ArchiveFeature> cards) async {
+    final unique = <String>{};
+    starCards[id] = cards.where((card) => unique.add(card.id)).toList();
+    starCardErrors.remove(id);
+    if (migratedCards.add(id)) {
+      final existing = shortcuts
+          .where((value) => value.startsWith('$id|'))
+          .toSet();
+      final keys = starCards[id]!.map((card) => keyFor(id, card.id)).toSet();
+      if (existing.isEmpty) {
+        shortcuts = [...shortcuts, ...favorites.where(keys.contains).take(2)];
+      }
+      await _saveStarPreferences();
+    }
+  }
+
+  Future<void> ensureStarCards(String id, {bool retry = false}) async {
+    if (!retry && (starCards.containsKey(id) || starCardErrors.containsKey(id))) {
+      return;
+    }
+    if (!_loadingStars.add(id)) return;
+    try {
+      final rows = await channel.invokeListMethod<Object?>('starCards', {
+        'id': id,
+      });
+      if (_alive && book(id)?.enabled == true) {
+        await _storeStarCards(id, [
+          for (final row in rows ?? [])
+            ArchiveFeature.fromMap(row as Map<Object?, Object?>),
+        ]);
+      }
+    } on PlatformException catch (error) {
+      if (_alive && book(id)?.enabled == true) {
+        starCardErrors[id] = error.message ?? '无法连接插件';
+      }
+    } finally {
+      _loadingStars.remove(id);
+      if (_alive) notifyListeners();
+    }
+  }
 
   Future<void> watch(String? id) async {
     watched = id;

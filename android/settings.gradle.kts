@@ -21,6 +21,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "WaterWidget"
 include(":app")
-if (providers.gradleProperty("clientFixPreview").orNull == "true") {
-    apply(from = file("flutter_ui/.android/include_flutter.groovy"))
-}
+apply(from = file("flutter_ui/.android/include_flutter.groovy"))

@@ -319,13 +319,10 @@ fun DashboardScreen(
                         if (context.packageName == "com.water.widget.clientfix") {
                             OutlinedButton(onClick = {
                                 context.startActivity(
-                                    android.content.Intent().setClassName(
-                                        context,
-                                        "com.water.widget.flutter.ShelfPreviewActivity"
-                                    )
+                                    android.content.Intent(android.content.Intent.ACTION_MAIN, null, context, com.water.widget.ConfigActivity::class.java)
                                 )
                             }) {
-                                Text("书架预览")
+                                Text("插件星域")
                             }
                         }
                         PluginPage(plugins)

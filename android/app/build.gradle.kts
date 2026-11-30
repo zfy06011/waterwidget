@@ -1,5 +1,4 @@
 import java.util.Properties
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     id("com.android.application")
@@ -45,12 +44,11 @@ android {
         // 正式包名保持固定；仅显式构建的本地预览使用独立包名。
         minSdk = 33
         targetSdk = 35
-        versionCode = if (clientFixPreview) 31 else 28
+        versionCode = 32
         buildConfigField("boolean", "ARCHIVE_UI", clientFixPreview.toString())
         versionName = "5.7.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        manifestPlaceholders["shelfPreviewEnabled"] = "false"
 
         // 敏感配置注入 BuildConfig，源码不包含实际值。
         buildConfigField("String", "API_GATEWAY", "\"${apiGateway}\"")
@@ -114,7 +112,6 @@ android {
     buildTypes {
         getByName("debug") {
             if (clientFixPreview) {
-                manifestPlaceholders["shelfPreviewEnabled"] = "true"
                 applicationIdSuffix = ".clientfix"
                 versionNameSuffix = "-archive"
             }
@@ -130,7 +127,6 @@ android {
             // 预览构建需要在 release 变体里也带上 Flutter 与预览包名，
             // 否则 profile 性能测量只能跑 debug（帧率数据不可用）。
             if (clientFixPreview) {
-                manifestPlaceholders["shelfPreviewEnabled"] = "true"
                 applicationIdSuffix = ".clientfix"
                 versionNameSuffix = "-archive"
             }
@@ -151,18 +147,9 @@ kotlin {
     }
 }
 
-tasks.withType<KotlinCompile>().configureEach {
-    if (!clientFixPreview || (name != "compileDebugKotlin" && name != "compileReleaseKotlin")) {
-        exclude("**/ShelfPreviewActivity.kt")
-    }
-}
-
 dependencies {
-    if (clientFixPreview) {
-        // 预览包在 debug 与 release 两个变体里都需要 Flutter 模块：
-        // debug 用于功能走查，release 用于 profile 帧率测量。
-        implementation(project(":flutter"))
-    }
+    implementation(project(":flutter"))
+    implementation("androidx.fragment:fragment:1.7.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 
     val composeBom = platform("androidx.compose:compose-bom:2026.05.01")
