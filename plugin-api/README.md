@@ -14,7 +14,7 @@ The host app and the sample plugin projects add this directory to their Android 
 
 ## Security boundary
 
-The host verifies the selected component, installed package name, signing certificate and verified single-signer rotation lineage before and after binding. The UI requires an explicit trust decision for a new or changed signer. AIDL compatibility is not a trust decision: matching the interface descriptor alone never authorizes a plugin.
+Activation requires a trusted installed package with exactly one exported plugin service. The host verifies the selected component, installed package name, signing certificate and verified single-signer rotation lineage before and after binding. The UI requires an explicit trust decision for a new or changed signer. AIDL compatibility is not a trust decision: matching the interface descriptor alone never authorizes a plugin.
 
 ## Optional host capability declarations
 
@@ -38,7 +38,7 @@ The value is a comma-separated list (maximum 12 valid IDs). Current recognized r
 | `payment.execute` | Payment execution | Always blocked |
 | `sms.send`, `accessibility.control`, `background.control`, `files.all.read`, `location.precise` | Sensitive device or personal-data access | Always blocked |
 
-Unknown IDs are shown as unknown and denied. Missing declarations mean no requested capabilities. All grants are denied by default and stored against both the package name and the current signing identity. A signer change, uninstall, or revoked trust clears prior grants; an update signed by the same certificate keeps the decision. A verified certificate rotation is accepted for plugin trust but still requires fresh capability decisions.
+Unknown IDs are shown as unknown and denied. Missing declarations mean no requested capabilities. Grants are denied by default and bound to the package name, current signing identity, and Android's first installation time. A same-signer update keeps the decision. Uninstalling and reinstalling requires fresh consent even while the host was closed. A verified certificate rotation can preserve plugin trust and still resets capability grants. Records without an installation time require fresh consent.
 
 **Important boundary:** file transfer is available only through the explicit v2 user-initiated flow below. Network and notification APIs are not exposed yet. Saving a grant alone does not expose an API. Future host API entry points must implement authorization checks before acting. This permission center does not sandbox a plugin process and cannot remove Android permissions declared by the plugin's own APK; Android remains responsible for those app permissions. Plugin metadata is self-declared and is not proof of developer identity.
 

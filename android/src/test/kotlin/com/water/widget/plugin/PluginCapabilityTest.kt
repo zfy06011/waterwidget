@@ -10,6 +10,8 @@ class PluginCapabilityTest {
     private val packageName = "com.water.widget.plugin.sample"
     private val signer = "a".repeat(64)
     private val identity = PluginCapabilities.signerIdentity(setOf(signer))!!
+    private val firstInstallTime = 50L
+    private val installationIdentity = "$identity:$firstInstallTime"
 
     @Test
     fun parsesOnlyBoundedUniqueCapabilityIds() {
@@ -53,22 +55,23 @@ class PluginCapabilityTest {
     @Test
     fun signerRotationClearsOldGrantRecords() = runBlocking {
         val preferences = FakePreferences()
-        val oldIdentity = PluginCapabilities.signerIdentity(setOf("b".repeat(64)))!!
-        preferences.setCapabilitySignerIdentity(packageName, oldIdentity)
+        val oldSigner = PluginCapabilities.signerIdentity(setOf("b".repeat(64)))!!
+        val oldIdentity = "$oldSigner:$firstInstallTime"
+        preferences.resetCapabilityGrants(packageName, oldIdentity)
         preferences.setCapabilityGranted(packageName, oldIdentity, "host.network.request", true)
 
         val registry = registry(preferences)
         assertFalse(registry.hasCapability(packageName, "host.network.request"))
 
         assertTrue(preferences.grantedCapabilities(packageName, oldIdentity).isEmpty())
-        assertEquals(identity, preferences.capabilitySignerIdentity(packageName))
+        assertEquals(installationIdentity, preferences.capabilityIdentity(packageName))
     }
 
     @Test
     fun untrustedInstalledPluginLosesGrantsEvenWhenDisabled() = runBlocking {
         val preferences = FakePreferences()
-        preferences.setCapabilitySignerIdentity(packageName, identity)
-        preferences.setCapabilityGranted(packageName, identity, "host.network.request", true)
+        preferences.resetCapabilityGrants(packageName, installationIdentity)
+        preferences.setCapabilityGranted(packageName, installationIdentity, "host.network.request", true)
         val registry = PluginRegistry(
             client = PluginClient(PluginTransport { _, _ -> error("No Binder calls expected") }),
             preferences = preferences,
@@ -78,15 +81,15 @@ class PluginCapabilityTest {
 
         registry.listedPlugins()
 
-        assertTrue(preferences.grantedCapabilities(packageName, identity).isEmpty())
-        assertEquals(null, preferences.capabilitySignerIdentity(packageName))
+        assertTrue(preferences.grantedCapabilities(packageName, installationIdentity).isEmpty())
+        assertEquals(null, preferences.capabilityIdentity(packageName))
     }
 
     @Test
     fun uninstallClearsStoredCapabilityGrants() = runBlocking {
         val preferences = FakePreferences(imported = setOf(packageName))
-        preferences.setCapabilitySignerIdentity(packageName, identity)
-        preferences.setCapabilityGranted(packageName, identity, "host.network.request", true)
+        preferences.resetCapabilityGrants(packageName, installationIdentity)
+        preferences.setCapabilityGranted(packageName, installationIdentity, "host.network.request", true)
         val registry = PluginRegistry(
             client = PluginClient(PluginTransport { _, _ -> error("No Binder calls expected") }),
             preferences = preferences,
@@ -95,8 +98,8 @@ class PluginCapabilityTest {
 
         registry.listedPlugins()
 
-        assertTrue(preferences.grantedCapabilities(packageName, identity).isEmpty())
-        assertEquals(null, preferences.capabilitySignerIdentity(packageName))
+        assertTrue(preferences.grantedCapabilities(packageName, installationIdentity).isEmpty())
+        assertEquals(null, preferences.capabilityIdentity(packageName))
     }
 
     @Test
@@ -108,6 +111,52 @@ class PluginCapabilityTest {
 
         val replaced = registry(preferences, signerIdentity = PluginCapabilities.signerIdentity(setOf("b".repeat(64)))!!)
         assertFalse(replaced.hasCapability(packageName, "host.network.request"))
+    }
+
+    @Test
+    fun sameSignerUpdateKeepsGrants() = runBlocking {
+        val preferences = FakePreferences()
+        val capability = SelectedPluginFile.CAPABILITY
+        registry(preferences).setCapabilityGranted(packageName, capability, true)
+
+        val updated = registry(preferences, versionCode = 2L, updateTime = 200L)
+
+        assertTrue(updated.hasCapability(packageName, capability))
+        assertEquals(installationIdentity, preferences.capabilityIdentity(packageName))
+    }
+
+    @Test
+    fun sameSignerReinstallClearsGrantsWithoutObservingUninstall() = runBlocking {
+        val preferences = FakePreferences()
+        val capability = SelectedPluginFile.CAPABILITY
+        val original = registry(preferences)
+        original.setEnabled(packageName, true)
+        original.setCapabilityGranted(packageName, capability, true)
+        val oldTarget = checkNotNull(original.selectedFileTarget(packageName))
+
+        val reinstalled = registry(preferences, installTime = firstInstallTime + 1)
+
+        assertEquals(
+            PluginResult.Failure(PluginFailure.PERMISSION_DENIED),
+            reinstalled.importSelectedFile(oldTarget, byteArrayOf(1), "text/plain")
+        )
+        assertFalse(reinstalled.hasCapability(packageName, capability))
+        assertTrue(preferences.grantedCapabilities(packageName, installationIdentity).isEmpty())
+        reinstalled.setCapabilityGranted(packageName, capability, true)
+        assertTrue(reinstalled.hasCapability(packageName, capability))
+        assertEquals(firstInstallTime + 1, reinstalled.selectedFileTarget(packageName)?.installTime)
+    }
+
+    @Test
+    fun legacyGrantWithoutInstallTimeRequiresFreshConsent() = runBlocking {
+        val preferences = FakePreferences()
+        val capability = SelectedPluginFile.CAPABILITY
+        preferences.resetCapabilityGrants(packageName, identity)
+        preferences.setCapabilityGranted(packageName, identity, capability, true)
+
+        assertFalse(registry(preferences).hasCapability(packageName, capability))
+        assertTrue(preferences.grantedCapabilities(packageName, identity).isEmpty())
+        assertEquals(installationIdentity, preferences.capabilityIdentity(packageName))
     }
 
     @Test
@@ -124,7 +173,7 @@ class PluginCapabilityTest {
                 PluginDescriptor(
                     packageName, "Sample", "1.0", 1, "tools", version,
                     identity, listOf(SelectedPluginFile.CAPABILITY),
-                    installTime = 50L, updateTime = updateTime,
+                    installTime = firstInstallTime, updateTime = updateTime,
                     currentSigners = setOf(signer)
                 )
             }
@@ -148,7 +197,10 @@ class PluginCapabilityTest {
 
     private fun registry(
         preferences: FakePreferences,
-        signerIdentity: String = identity
+        signerIdentity: String = identity,
+        installTime: Long = firstInstallTime,
+        versionCode: Long = 1L,
+        updateTime: Long = 100L
     ) = PluginRegistry(
         client = PluginClient(PluginTransport { _, _ -> error("Binder must not be called in this test") }),
         preferences = preferences,
@@ -159,15 +211,18 @@ class PluginCapabilityTest {
                 id = packageName,
                 title = "Sample",
                 versionName = "1.0",
-                versionCode = 1,
+                versionCode = versionCode,
                 category = "tools",
-                declaredProtocol = 1,
+                declaredProtocol = PluginContract.FILE_VERSION,
                 signerIdentity = signerIdentity,
                 requestedCapabilities = listOf(
                     "host.network.request",
                     "host.storage.selected.read",
                     "device.door.unlock"
-                )
+                ),
+                installTime = installTime,
+                updateTime = updateTime,
+                currentSigners = setOf(signer)
             )
         }
     )
@@ -193,26 +248,24 @@ class PluginCapabilityTest {
         override fun trustedSigners(packageName: String) = setOf("a".repeat(64))
         override fun importedPackages() = imported.toSet()
         override fun addImportedPackage(packageName: String) { imported.add(packageName) }
-        override fun grantedCapabilities(packageName: String, signerIdentity: String) =
-            grants[packageName to signerIdentity].orEmpty()
+        override fun grantedCapabilities(packageName: String, installationIdentity: String) =
+            grants[packageName to installationIdentity].orEmpty()
         override fun setCapabilityGranted(
             packageName: String,
-            signerIdentity: String,
+            installationIdentity: String,
             capability: String,
             granted: Boolean
         ) {
-            val key = packageName to signerIdentity
+            val key = packageName to installationIdentity
             val current = grants[key].orEmpty()
             val next = if (granted) current + capability else current - capability
             if (next.isEmpty()) grants.remove(key) else grants[key] = next
         }
-        override fun clearCapabilityGrants(packageName: String) {
+        override fun resetCapabilityGrants(packageName: String, installationIdentity: String?) {
             grants.keys.filter { it.first == packageName }.forEach(grants::remove)
-            identities.remove(packageName)
+            if (installationIdentity == null) identities.remove(packageName)
+            else identities[packageName] = installationIdentity
         }
-        override fun capabilitySignerIdentity(packageName: String) = identities[packageName]
-        override fun setCapabilitySignerIdentity(packageName: String, signerIdentity: String) {
-            identities[packageName] = signerIdentity
-        }
+        override fun capabilityIdentity(packageName: String) = identities[packageName]
     }
 }
