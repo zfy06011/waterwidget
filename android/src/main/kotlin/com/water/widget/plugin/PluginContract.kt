@@ -34,7 +34,7 @@ internal object PluginContract {
     const val FILE_VERSION = 2
     const val MAX_SELECTED_FILE_BYTES = 128 * 1024
     const val BIND_ACTION = "com.water.widget.plugin.ACTION_PLUGIN"
-    val DESCRIPTOR: String = IPluginService::class.java.name
+    val DESCRIPTOR: String = IPluginService.DESCRIPTOR
     private const val MAX_RESPONSE_BYTES = 64 * 1024
     private const val MAX_COMPONENTS = 20
     private const val MAX_DEPTH = 4

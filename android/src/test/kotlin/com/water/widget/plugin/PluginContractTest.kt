@@ -5,7 +5,7 @@ import org.junit.Test
 
 class PluginContractTest {
     @Test
-    fun binderDescriptorComesFromSharedAidlInterface() {
-        assertEquals(IPluginService::class.java.name, PluginContract.DESCRIPTOR)
+    fun binderDescriptorMatchesThePublishedWireProtocol() {
+        assertEquals("com.water.widget.plugin.IPluginService", PluginContract.DESCRIPTOR)
     }
 }
