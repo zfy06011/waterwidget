@@ -1,12 +1,15 @@
 # Private configuration and ephemeral working data
 secrets.properties
 local.properties
+*.local.properties
 *.local.psd1
 .env
 .env.*
 *.jks
 *.keystore
 *.p12
+*.pfx
+*.jceks
 *.pem
 *.key
 dist/
@@ -22,6 +25,10 @@ _agp9-backup/
 .flutter-plugins-dependencies
 build/
 captures/
+diagnostics/
+bugreports/
+test-results/
+*.hprof
 .idea/
 .vscode/
 *.apk

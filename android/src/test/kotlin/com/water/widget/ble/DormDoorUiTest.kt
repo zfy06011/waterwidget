@@ -16,9 +16,9 @@ import org.junit.Test
 class DormDoorUiTest {
 
     private fun sampleBinding(authKey: String = "k".repeat(32)) = DoorLockBinding(
-        identity = "a02b4393ffe0391b",
+        identity = "001122aabbccddee",
         label = "9号宿舍 536",
-        bleMac = "80:30:00:21:41:53",
+        bleMac = "02:11:22:33:44:55",
         authKey = authKey,
         rand16Hex = DoorKeyDerivation.RAND16_HEX
     )

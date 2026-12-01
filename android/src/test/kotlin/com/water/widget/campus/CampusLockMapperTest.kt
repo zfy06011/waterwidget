@@ -15,16 +15,16 @@ import org.junit.Test
 class CampusLockMapperTest {
 
     private fun lock(
-        authKey: String = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ",
-        identity: String = "a02b4393ffe0391b",
-        bleMac: String = "80:30:00:21:41:53"
+        authKey: String = "ABCDABCDABCDABCDABCDABCDABCDABCD",
+        identity: String = "001122aabbccddee",
+        bleMac: String = "02:11:22:33:44:55"
     ) = CampusLock(
-        deviceId = "1694959476496724027",
+        deviceId = "1000000000000000001",
         identity = identity,
         authKey = authKey,
-        building = "9号男生宿舍",
-        floor = "5层",
-        room = "536房间",
+        building = "示例楼栋",
+        floor = "示例楼层",
+        room = "示例门",
         bleMac = bleMac,
         bleName = "TY",
         bleVendor = "LJ"
@@ -36,12 +36,12 @@ class CampusLockMapperTest {
         assertTrue(result is CampusLockMapper.MappingResult.Ok)
         val binding = (result as CampusLockMapper.MappingResult.Ok).binding
 
-        assertEquals("1694959476496724027", binding.serviceDeviceId)
-        assertEquals("a02b4393ffe0391b", binding.identity)
-        assertEquals("23456789ABCDEFGHJKLMNPQRSTUVWXYZ", binding.authKey)
-        assertEquals("80:30:00:21:41:53", binding.bleMac)
+        assertEquals("1000000000000000001", binding.serviceDeviceId)
+        assertEquals("001122aabbccddee", binding.identity)
+        assertEquals("ABCDABCDABCDABCDABCDABCDABCDABCD", binding.authKey)
+        assertEquals("02:11:22:33:44:55", binding.bleMac)
         assertEquals(DoorKeyDerivation.RAND16_HEX, binding.rand16Hex)
-        assertEquals("9号男生宿舍 5层 536房间", binding.label)
+        assertEquals("示例楼栋 示例楼层 示例门", binding.label)
     }
 
     @Test
@@ -56,7 +56,7 @@ class CampusLockMapperTest {
         assertTrue(result is CampusLockMapper.MappingResult.Rejected)
         val reason = (result as CampusLockMapper.MappingResult.Rejected).reason
         assertTrue("应说明长度问题：$reason", reason.contains("32"))
-        assertTrue("应带上设备名便于定位：$reason", reason.contains("536"))
+        assertTrue("应带上设备名便于定位：$reason", reason.contains("示例门"))
     }
 
     @Test
@@ -82,7 +82,7 @@ class CampusLockMapperTest {
 
     @Test
     fun `accepts lower case mac`() {
-        val result = CampusLockMapper.map(lock(bleMac = "80:30:00:21:41:53".lowercase()))
+        val result = CampusLockMapper.map(lock(bleMac = "02:11:22:33:44:55".lowercase()))
         assertTrue(result is CampusLockMapper.MappingResult.Ok)
     }
 
@@ -90,14 +90,14 @@ class CampusLockMapperTest {
     fun `trims accidental whitespace`() {
         val result = CampusLockMapper.map(
             lock(
-                authKey = "  23456789ABCDEFGHJKLMNPQRSTUVWXYZ  ",
-                identity = " a02b4393ffe0391b ",
-                bleMac = " 80:30:00:21:41:53 "
+                authKey = "  ABCDABCDABCDABCDABCDABCDABCDABCD  ",
+                identity = " 001122aabbccddee ",
+                bleMac = " 02:11:22:33:44:55 "
             )
         )
         val binding = (result as CampusLockMapper.MappingResult.Ok).binding
-        assertEquals("23456789ABCDEFGHJKLMNPQRSTUVWXYZ", binding.authKey)
-        assertEquals("a02b4393ffe0391b", binding.identity)
+        assertEquals("ABCDABCDABCDABCDABCDABCDABCDABCD", binding.authKey)
+        assertEquals("001122aabbccddee", binding.identity)
     }
 
     @Test
@@ -141,10 +141,10 @@ class OfficialCampusLoginTest {
     private fun ok(body: String) = CampusHttpResponse(200, body)
 
     private val locksBody = """
-        {"list":[{"id":"1694959476496724027","buildingName":"9号男生宿舍","floorName":"5层",
-          "roomName":"536房间","identity":"a02b4393ffe0391b",
-          "authKey":"23456789ABCDEFGHJKLMNPQRSTUVWXYZ",
-          "deviceInfoBluetooth":"{\"deviceId\":\"80:30:00:21:41:53\",\"name\":\"TY\",\"DeviceVendor\":\"LJ\"}"}]}
+        {"list":[{"id":"1000000000000000001","buildingName":"示例楼栋","floorName":"示例楼层",
+          "roomName":"示例门","identity":"001122aabbccddee",
+          "authKey":"ABCDABCDABCDABCDABCDABCDABCDABCD",
+          "deviceInfoBluetooth":"{\"deviceId\":\"02:11:22:33:44:55\",\"name\":\"TY\",\"DeviceVendor\":\"LJ\"}"}]}
     """.trimIndent()
 
     private fun setup(
@@ -178,11 +178,11 @@ class OfficialCampusLoginTest {
         val success = outcome as OfficialCampusLogin.Outcome.Success
         assertEquals(1, success.bindings.size)
         assertTrue(success.rejections.isEmpty())
-        assertEquals("a02b4393ffe0391b", success.bindings.first().identity)
+        assertEquals("001122aabbccddee", success.bindings.first().identity)
 
         // 落库并设为当前
         assertEquals(1, storage.readAll().size)
-        assertEquals("a02b4393ffe0391b", storage.currentIdentity())
+        assertEquals("001122aabbccddee", storage.currentIdentity())
         assertEquals(4, transport.requests.size)
     }
 
@@ -203,7 +203,7 @@ class OfficialCampusLoginTest {
 
         assertEquals(
             "旧选择不在新清单里时应切到新锁",
-            "a02b4393ffe0391b",
+            "001122aabbccddee",
             storage.currentIdentity()
         )
     }
@@ -217,12 +217,12 @@ class OfficialCampusLoginTest {
             ok("""[{"id":"u1","unitId":"n1"}]"""),
             ok(locksBody)
         )
-        storage.setCurrent("a02b4393ffe0391b")
+        storage.setCurrent("001122aabbccddee")
 
         val challenge = (login.sendSmsCode("13900000001") as OfficialCampusLogin.Outcome.SmsSent).challenge
         login.login(challenge, "123456")
 
-        assertEquals("a02b4393ffe0391b", storage.currentIdentity())
+        assertEquals("001122aabbccddee", storage.currentIdentity())
     }
 
     @Test

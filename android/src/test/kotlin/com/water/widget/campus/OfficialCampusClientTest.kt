@@ -201,10 +201,10 @@ class OfficialCampusClientTest {
     @Test
     fun `locks parses auth key and bluetooth info`() {
         val body = """
-            [{"id":"1694959476496724027","identity":"a02b4393ffe0391b",
-              "authKey":"23456789ABCDEFGHJKLMNPQRSTUVWXYZ",
-              "buildingName":"9号男生宿舍","floorName":"5层","roomName":"536房间",
-              "deviceInfoBluetooth":"{\"deviceId\":\"80:30:00:21:41:53\",\"localName\":\"TY\",\"DeviceVendor\":\"LJ\"}"}]
+            [{"id":"1000000000000000001","identity":"001122aabbccddee",
+              "authKey":"ABCDABCDABCDABCDABCDABCDABCDABCD",
+              "buildingName":"示例楼栋","floorName":"示例楼层","roomName":"示例门",
+              "deviceInfoBluetooth":"{\"deviceId\":\"02:11:22:33:44:55\",\"localName\":\"TY\",\"DeviceVendor\":\"LJ\"}"}]
         """.trimIndent()
         val (c, transport) = client(ok(body))
 
@@ -213,13 +213,13 @@ class OfficialCampusClientTest {
         assertEquals(1, locks.size)
 
         val lock = locks.first()
-        assertEquals("1694959476496724027", lock.deviceId)
-        assertEquals("a02b4393ffe0391b", lock.identity)
-        assertEquals("23456789ABCDEFGHJKLMNPQRSTUVWXYZ", lock.authKey)
-        assertEquals("80:30:00:21:41:53", lock.bleMac)
+        assertEquals("1000000000000000001", lock.deviceId)
+        assertEquals("001122aabbccddee", lock.identity)
+        assertEquals("ABCDABCDABCDABCDABCDABCDABCDABCD", lock.authKey)
+        assertEquals("02:11:22:33:44:55", lock.bleMac)
         assertEquals("TY", lock.bleName)
         assertEquals("LJ", lock.bleVendor)
-        assertEquals("9号男生宿舍 5层 536房间", lock.displayLabel)
+        assertEquals("示例楼栋 示例楼层 示例门", lock.displayLabel)
 
         assertEquals(
             "https://k8s-lock.toplion.com.cn/api/applets/device/detail/u1/n1",
@@ -242,26 +242,26 @@ class OfficialCampusClientTest {
     @Test
     fun `locks parses the list envelope seen on the live server`() {
         // 实测响应形态：`{"list":[{...}]}` —— 不是裸数组，也不是 data/records。
-        // 这一条来自 2026-11-26 用真实 token 打锁服务得到的真实结构。
+        // 该用例复现服务器的列表封装，字段值均为合成样本。
         val body = """
-            {"list":[{"id":"1694959476496724027","name":"9-536","quantity":"21",
-              "buildingName":"9号男生宿舍","floorName":"5层","roomName":"536房间",
-              "identity":"a02b4393ffe0391b","authKey":"23456789ABCDEFGHJKLMNPQRSTUVWXYZ",
+            {"list":[{"id":"1000000000000000001","name":"示例门锁","quantity":"21",
+              "buildingName":"示例楼栋","floorName":"示例楼层","roomName":"示例门",
+              "identity":"001122aabbccddee","authKey":"ABCDABCDABCDABCDABCDABCDABCDABCD",
               "needActive":false,
-              "deviceInfoBluetooth":"{\"deviceId\":\"80:30:00:21:41:53\",\"name\":\"TY\",\"RSSI\":-63,\"connectable\":true,\"DeviceVendor\":\"LJ\"}"}]}
+              "deviceInfoBluetooth":"{\"deviceId\":\"02:11:22:33:44:55\",\"name\":\"TY\",\"RSSI\":-63,\"connectable\":true,\"DeviceVendor\":\"LJ\"}"}]}
         """.trimIndent()
         val (c, _) = client(ok(body))
 
         val result = c.locks(CampusToken("tok"), CampusIdentity("1965274801493258242", "1340877959464001625"))
         val lock = (result as CampusResult.Ok).value.first()
 
-        assertEquals("1694959476496724027", lock.deviceId)
-        assertEquals("a02b4393ffe0391b", lock.identity)
-        assertEquals("23456789ABCDEFGHJKLMNPQRSTUVWXYZ", lock.authKey)
-        assertEquals("80:30:00:21:41:53", lock.bleMac)
+        assertEquals("1000000000000000001", lock.deviceId)
+        assertEquals("001122aabbccddee", lock.identity)
+        assertEquals("ABCDABCDABCDABCDABCDABCDABCDABCD", lock.authKey)
+        assertEquals("02:11:22:33:44:55", lock.bleMac)
         assertEquals("TY", lock.bleName)
         assertEquals("LJ", lock.bleVendor)
-        assertEquals("9号男生宿舍 5层 536房间", lock.displayLabel)
+        assertEquals("示例楼栋 示例楼层 示例门", lock.displayLabel)
     }
 
     @Test

@@ -16,10 +16,10 @@ class DoorBindingStoreTest {
         "0".repeat(32)
 
     private val sample = DoorLockBinding(
-        serviceDeviceId = "1694959476496724027",
-        identity = "a02b4393ffe0391b",
+        serviceDeviceId = "1000000000000000001",
+        identity = "001122aabbccddee",
         label = "9号男生宿舍 5层 536房间",
-        bleMac = "80:30:00:21:41:53",
+        bleMac = "02:11:22:33:44:55",
         authKey = sampleAuthKey,
         rand16Hex = "b4e5ee57b1891da80026e0764477ad86"
     )
@@ -28,7 +28,7 @@ class DoorBindingStoreTest {
     fun `write then read round trips`() {
         val store = InMemoryDoorBindingStorage()
         store.write(sample)
-        val loaded = store.read("a02b4393ffe0391b")
+        val loaded = store.read("001122aabbccddee")
         assertNotNull(loaded)
         assertEquals(sample, loaded)
     }
@@ -56,13 +56,13 @@ class DoorBindingStoreTest {
     fun `identity lookup is case insensitive`() {
         val store = InMemoryDoorBindingStorage()
         store.write(sample)
-        assertNotNull(store.read("A02B4393FFE0391B"))
+        assertNotNull(store.read(sample.identity.uppercase()))
     }
 
     @Test
     fun `display label falls back to identity tail`() {
         val unnamed = sample.copy(label = "")
-        assertTrue(unnamed.displayLabel.contains("391b"))
+        assertTrue(unnamed.displayLabel.contains("ddee"))
     }
 
     @Test
@@ -83,10 +83,10 @@ class DoorBindingStoreTest {
     fun `codec rejects legacy nine field records`() {
         // 旧格式带三个预置密钥字段，语义已变。必须被拒绝，而不是错位解析。
         val legacy = listOf(
-            "1694959476496724027",
-            "a02b4393ffe0391b",
+            "1000000000000000001",
+            "001122aabbccddee",
             "9号男生宿舍 5层 536房间",
-            "80:30:00:21:41:53",
+            "02:11:22:33:44:55",
             sampleAuthKey,
             "b4e5ee57b1891da80026e0764477ad86",
             "7319468847d7b1aee40dbf5dd963c999",
@@ -98,14 +98,14 @@ class DoorBindingStoreTest {
 
     @Test
     fun `codec rejects truncated records`() {
-        val short = listOf("a", "a02b4393ffe0391b", "房间").joinToString("\u0001")
+        val short = listOf("a", "001122aabbccddee", "房间").joinToString("\u0001")
         assertNull(DoorBindingCodec.decode(short))
     }
 
     @Test
     fun `codec rejects record with invalid auth key`() {
         val bad = listOf(
-            "", "a02b4393ffe0391b", "房间", "80:30:00:21:41:53", "too-short",
+            "", "001122aabbccddee", "房间", "02:11:22:33:44:55", "too-short",
             "b4e5ee57b1891da80026e0764477ad86"
         ).joinToString("\u0001")
         assertNull(DoorBindingCodec.decode(bad))

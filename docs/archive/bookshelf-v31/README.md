@@ -1,8 +1,8 @@
-# WaterWidget 实施与验收
+# 立体书架 v31 历史记录
 
-## 近期优化 · 入口去重与文案精简（v31 已出包）
+## 入口去重与文案精简（v31）
 
-以立体书架版 v30 为基线，先梳理业务入口和旧收藏，再精简界面说明。保留档案式书架、聚焦展开、玻璃底栏和收藏导航。已构建签名 v31，Flutter 静态检查、15 项界面测试、133 项 JVM 测试及 Android 仪器测试源码编译通过。v30 升级前置检查通过，真机数据保留与业务操作待实测。v30 基线为本地留存 APK · [v31 预览](preview/02-water-plugin.png)
+以立体书架版 v30 为基线，先梳理业务入口和旧收藏，再精简界面说明。保留档案式书架、聚焦展开、玻璃底栏和收藏导航。已构建签名 v31，Flutter 静态检查、15 项界面测试、133 项 JVM 测试及 Android 仪器测试源码编译通过。v30 升级前置检查通过，真机数据保留与业务操作待实测。v30 基线为本地留存 APK · [v31 预览](02-water-plugin.png)
 
 ### 一、入口去重与页面归属
 
@@ -16,7 +16,7 @@
 
 - 保持两册插件 ID、`water.start`、`water.devices`、`water.wallet`、`water.tasks`、`door.open` 和 `door.history`。钱包只改显示名称。新增可收藏的 `water.account`，复用现有账户管理页。旧登录和账单页继续服务业务内的就地跳转。
 - 加载旧收藏时，把 `builtin.door|door.battery`、`builtin.door|door.binding` 归并为 `builtin.door|door.open`。保留第一个相关收藏的位置，其他收藏的相对顺序保持一致。迁移可重复执行，成功后写回。升级、进入页面和加载收藏均只准备界面，实际取水、开门和付款仍由用户明确发起。
-- 以 Flutter 的「我的」、收藏与详情和 Android 的业务接线为改动入口。共用的旧版页面继续服务普通版构建，书架版按已有路由拆分职责。[Flutter 界面](../android/flutter_ui/lib/archive_app.dart) · [既有收藏](../android/flutter_ui/lib/catalog_controller.dart) · [原生路由](../android/src/main/kotlin/com/water/widget/flutter/ShelfPreviewActivity.kt)
+- 以 Flutter 的「我的」、收藏与详情和 Android 的业务接线为改动入口。共用的旧版页面继续服务普通版构建，书架版按已有路由拆分职责。[Flutter 界面](../../../android/flutter_ui/lib/archive_app.dart) · [既有收藏](../../../android/flutter_ui/lib/catalog_controller.dart) · [原生路由](https://github.com/zfy06011/waterwidget/blob/bb32a21386fe46f5ce729a5354fae223e0015a72/android/src/main/kotlin/com/water/widget/flutter/ShelfPreviewActivity.kt)
 
 ### 二、文案精简与档案版式
 

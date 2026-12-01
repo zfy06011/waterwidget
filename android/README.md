@@ -55,7 +55,7 @@ Android 16 起，网页型 NFC 标签会由系统按网页链接处理。应用�
 
 ## 构建
 
-项目采用 Gradle Kotlin DSL、Gradle 9.5、AGP 9.3.0、JDK 21、内置 Kotlin 2.4.0 和 Jetpack Compose。立体书架变体通过 add-to-app 接入 Flutter 3.47.7。当前 compileSdk 为 Android API 37，targetSdk 为 API 35；AGP 9.3.0 支持 API 37。宿主已迁移到 AGP 内置 Kotlin，并暂时保留旧 DSL 兼容模式以适配 Flutter 3.47.7。源码通过 Gradle `sourceSets` 直接使用仓库根目录的 `src/main` 和 `src/test`。插件宿主与独立插件 APK 共用仓库根目录 `plugin-api/src/main/aidl` 中的 AIDL 接口。
+项目采用 Gradle Kotlin DSL、Gradle 9.5、AGP 9.3.0、JDK 21、内置 Kotlin 2.4.0 和 Jetpack Compose。普通版和星域测试版均通过 add-to-app 接入 Flutter 3.47.7。当前 compileSdk 为 Android API 37，targetSdk 为 API 35；AGP 9.3.0 支持 API 37。宿主已迁移到 AGP 内置 Kotlin，并暂时保留旧 DSL 兼容模式以适配 Flutter 3.47.7。源码通过 Gradle `sourceSets` 直接使用仓库根目录的 `src/main` 和 `src/test`。插件宿主与独立插件 APK 共用仓库根目录 `plugin-api/src/main/aidl` 中的 AIDL 接口。
 
 ### Android SDK 依赖
 
@@ -83,7 +83,7 @@ cp secrets.properties.example secrets.properties
 
 ### Flutter 立体书架变体
 
-从项目根目录执行 `pwsh -File .\build.ps1 -ArchiveUi`。脚本按 `-PclientFixPreview=true` 构建不可调试的 `com.water.widget.clientfix`，版本码 31。产物可对照内置插件版做升级核验。包名为 `com.water.widget` 的普通版仍走原构建入口。[安装和验收](../README.md) · [Flutter 模块](flutter_ui/README.md)
+从项目根目录执行 `pwsh -File .\build.ps1 -ArchiveUi`。脚本按 `-PclientFixPreview=true` 构建不可调试的 `com.water.widget.clientfix`，R7 版本码为 38。使用同签名可覆盖 R6。包名为 `com.water.widget` 的普通版仍走原构建入口。[安装和验收](../docs/STAR_FIELD.md) · [Flutter 模块](flutter_ui/README.md)
 
 ### 构建命令
 
