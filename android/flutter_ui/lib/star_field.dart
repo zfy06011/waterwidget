@@ -15,6 +15,7 @@ import 'star_field_motion.dart';
 part 'star_field_services.dart';
 part 'star_field_trace.dart';
 part 'star_field_dock.dart';
+part 'star_field_transitions.dart';
 
 const _serif = 'Source Han Serif';
 const _mono = 'Archive Mono';
@@ -183,7 +184,6 @@ class _StarShellState extends State<_StarShell>
   final _libraryScroll = ScrollController();
   final _query = TextEditingController();
   final _hero = HeroController();
-  final _morphs = <String, AnimationController>{};
   final _scheduledCards = <String>{};
   final _scrollClock = Stopwatch()..start();
   late final _scene = StarScene(this);
@@ -270,9 +270,6 @@ class _StarShellState extends State<_StarShell>
     WidgetsBinding.instance.removeObserver(this);
     model.removeListener(_externalNavigation);
     _dockSwitch?.cancel();
-    for (final morph in _morphs.values) {
-      morph.dispose();
-    }
     _dockOrbit.dispose();
     _dockSlide.dispose();
     _dockPage.dispose();
@@ -337,57 +334,63 @@ class _StarShellState extends State<_StarShell>
     _dockSwitch = Timer(const Duration(milliseconds: 82), change);
   }
 
-  AnimationController _morph(String id) =>
-      _morphs.putIfAbsent(id, () => AnimationController(vsync: this, value: 0));
+  StarPageRoute _page(WidgetBuilder builder) =>
+      StarPageRoute(builder: builder, still: _still || !_foreground);
 
-  void _morphTo(String id, double target) {
-    final animation = _morph(id);
-    if (_still || !_foreground || _dockTarget != _tab) {
-      animation.value = target;
-      return;
-    }
-    _scene.fly(id, target == 1);
-    final reference = target == 1 ? 730 : 590;
-    animation.animateTo(
-      target,
-      duration: Duration(
-        milliseconds: math.max(
-          180,
-          ((animation.value - target).abs() * reference).round(),
-        ),
-      ),
-      curve: Curves.easeInOutCubic,
-    );
-  }
-
-  StarPageRoute _page(WidgetBuilder builder, {bool shared = false}) =>
-      StarPageRoute(
-        builder: builder,
-        still: _still || !_foreground,
-        shared: shared,
-      );
-
-  Future<void> _openPlugin(ShelfEntry plugin, {String? card}) async {
+  Future<void> _openPlugin(
+    ShelfEntry plugin, {
+    String? card,
+    _OrbitAnchors? source,
+  }) async {
+    final navigator = _navigator.currentState;
+    if (navigator == null || navigator.userGestureInProgress) return;
+    final arrival = _OrbitAnchors();
+    final shared = _flightAnchorVisible(source?.planet, _navigator);
     FocusManager.instance.primaryFocus?.unfocus();
-    _morphTo(plugin.id, 1);
-    await _navigator.currentState!.push<void>(
-      _page(
-        (_) => _PluginStarPage(
+    await navigator.push<void>(
+      StarPageRoute(
+        builder: (_) => _PluginStarPage(
           host: this,
           id: plugin.id,
           focusCard: card,
-          onExit: () => _morphTo(plugin.id, 0),
+          anchors: arrival,
         ),
-        shared: true,
+        still: _still || !_foreground,
+        enterMillis: shared ? 420 : 240,
+        exitMillis: shared ? 300 : 220,
+        canFly: shared
+            ? () =>
+                  _flightAnchorVisible(source?.planet, _navigator) &&
+                  _flightAnchorVisible(arrival.planet, _navigator)
+            : null,
       ),
     );
   }
 
-  void _openService(String id) {
+  void _openService(String id, {GlobalKey? source}) {
     if (!_titles.containsKey(id)) return;
-    _pulse();
-    _navigator.currentState?.push<void>(
-      _page((_) => _ServicePage(host: this, id: id)),
+    final navigator = _navigator.currentState;
+    if (navigator == null || navigator.userGestureInProgress) return;
+    final destination = GlobalKey();
+    final shared = _flightAnchorVisible(source, _navigator);
+    FocusManager.instance.primaryFocus?.unfocus();
+    navigator.push<void>(
+      StarPageRoute(
+        builder: (_) => _ServicePage(
+          host: this,
+          id: id,
+          heading: destination,
+          source: source,
+        ),
+        still: _still || !_foreground,
+        enterMillis: shared ? 260 : 240,
+        exitMillis: 220,
+        canFly: shared
+            ? () =>
+                  _flightAnchorVisible(source, _navigator) &&
+                  _flightAnchorVisible(destination, _navigator)
+            : null,
+      ),
     );
   }
 
@@ -425,9 +428,9 @@ class _StarShellState extends State<_StarShell>
       ? book.features
       : model.starCards[book.id] ?? const [];
 
-  void _feature(ShelfEntry book, ArchiveFeature feature) {
+  void _feature(ShelfEntry book, ArchiveFeature feature, {GlobalKey? source}) {
     if (book.id.startsWith('builtin.')) {
-      _openService(feature.id);
+      _openService(feature.id, source: source);
     } else {
       unawaited(_openPlugin(book, card: feature.id));
     }
@@ -588,37 +591,78 @@ class _RootStarPageState extends State<_RootStarPage> {
 }
 
 class StarPageRoute extends PageRouteBuilder<void> {
-  void finishOnTabSwitch() {
-    controller?.reverseDuration = Duration.zero;
-  }
-
   StarPageRoute({
     required WidgetBuilder builder,
-    required bool still,
-    bool shared = false,
-  }) : super(
-         transitionDuration: still
-             ? Duration.zero
-             : Duration(milliseconds: shared ? 400 : 270),
-         reverseTransitionDuration: still
-             ? Duration.zero
-             : const Duration(milliseconds: 300),
+    required this.still,
+    int enterMillis = 240,
+    int exitMillis = 220,
+    bool Function()? canFly,
+  }) : _canFly = canFly,
+       _flight = ValueNotifier(!still && canFly != null),
+       super(
+         transitionDuration: Duration(milliseconds: still ? 0 : enterMillis),
+         reverseTransitionDuration: Duration(
+           milliseconds: still ? 0 : exitMillis,
+         ),
          pageBuilder: (context, _, _) => builder(context),
-         transitionsBuilder: (context, animation, secondaryAnimation, child) {
-           if (still) return child;
-           return FadeTransition(
-             opacity: animation.drive(CurveTween(curve: _curve)),
-             child: shared
-                 ? child
-                 : SlideTransition(
-                     position: animation.drive(
-                       Tween(begin: const Offset(0, .012), end: Offset.zero),
-                     ),
-                     child: child,
-                   ),
-           );
-         },
        );
+
+  final bool still;
+  final bool Function()? _canFly;
+  final ValueNotifier<bool> _flight;
+
+  void finishOnTabSwitch() {
+    controller?.reverseDuration = Duration.zero;
+    _flight.value = false;
+  }
+
+  @override
+  bool didPop(void result) {
+    if (_flight.value && !(_canFly?.call() ?? false)) _flight.value = false;
+    return super.didPop(result);
+  }
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final handoff = secondaryAnimation.drive(
+      Tween(
+        begin: 1.0,
+        end: 0.0,
+      ).chain(CurveTween(curve: const Interval(0, .34, curve: _curve))),
+    );
+    return FadeTransition(
+      opacity: handoff,
+      child: still
+          ? child
+          : FadeTransition(
+              opacity: animation.drive(
+                CurveTween(curve: const Interval(.10, .59, curve: _curve)),
+              ),
+              child: _canFly != null
+                  ? child
+                  : SlideTransition(
+                      position: animation.drive(
+                        Tween(
+                          begin: const Offset(.025, 0),
+                          end: Offset.zero,
+                        ).chain(CurveTween(curve: _flightCurve)),
+                      ),
+                      child: child,
+                    ),
+            ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _flight.dispose();
+    super.dispose();
+  }
 }
 
 class _StarLibrary extends StatelessWidget {
@@ -976,11 +1020,14 @@ class _StarCardState extends State<_StarCard>
     final buttons = [
       for (var i = 0; i < quick.length; i++)
         _OrbitButton(
+          id: book.id.startsWith('builtin.') ? quick[i].id : null,
           title: _titles[quick[i].id] ?? quick[i].title,
+          heading: _anchors.featureTitle(i),
           tint: tint,
           pin: _anchors.feature(i),
           primary: i == 0,
-          onTap: () => host._feature(book, quick[i]),
+          onTap: () =>
+              host._feature(book, quick[i], source: _anchors.featureTitle(i)),
         ),
     ];
     final stacked =
@@ -1039,7 +1086,8 @@ class _StarCardState extends State<_StarCard>
         Padding(
           padding: const EdgeInsets.only(top: 5, bottom: 7),
           child: TextButton(
-            onPressed: () => unawaited(host._openPlugin(book)),
+            onPressed: () =>
+                unawaited(host._openPlugin(book, source: _anchors)),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1109,7 +1157,7 @@ class _StarHeader extends StatelessWidget {
       final core = StarPlanet(
         id: book.id,
         scene: host._scene,
-        morph: host._morph(book.id),
+        morph: AlwaysStoppedAnimation<double>(detail ? 1 : 0),
         spread: spread,
         still: host._still,
         edge: edge,
@@ -1123,16 +1171,49 @@ class _StarHeader extends StatelessWidget {
             SizedBox.square(
               key: anchors.planet,
               dimension: edge,
-              child: Hero(
-                tag: 'planet:${book.id}',
-                flightShuttleBuilder: (
-                  context,
-                  animation,
-                  direction,
-                  from,
-                  to,
-                ) => FittedBox(child: core),
-                child: core,
+              child: _DestinationHero(
+                gated: detail,
+                child: Hero(
+                  tag: 'planet:${book.id}',
+                  curve: _flightCurve,
+                  reverseCurve: _flightCurve,
+                  transitionOnUserGestures: true,
+                  createRectTween: (begin, end) =>
+                      _OrbitFlightTween(begin: begin, end: end),
+                  flightShuttleBuilder:
+                      (context, progress, direction, from, to) {
+                        final pushing = direction == HeroFlightDirection.push;
+                        final origin = pushing ? from : to;
+                        final target = pushing ? to : from;
+                        final startSpread = origin
+                            .findAncestorWidgetOfExactType<_StarHeader>()!
+                            .spread
+                            .value;
+                        return CustomPaint(
+                          key: ValueKey('planet-flight:${book.id}'),
+                          painter: _FlightTrail(
+                            progress,
+                            _heroRect(origin).center,
+                            _heroRect(target).center,
+                            palette.tint(book.id),
+                            orbit: true,
+                          ),
+                          child: LayoutBuilder(
+                            builder: (_, bounds) => StarPlanet(
+                              id: book.id,
+                              scene: host._scene,
+                              morph: progress,
+                              spread: progress.drive(
+                                Tween(begin: startSpread, end: 1.0),
+                              ),
+                              still: host._still,
+                              edge: bounds.maxWidth,
+                            ),
+                          ),
+                        );
+                      },
+                  child: core,
+                ),
               ),
             ),
             SizedBox(width: narrow ? 9 : 14),
@@ -1140,43 +1221,43 @@ class _StarHeader extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  KeyedSubtree(
-                    key: anchors.title,
-                    child: Hero(
+                  _DestinationHero(
+                    gated: detail,
+                    child: _RouteTitle(
+                      key: anchors.title,
                       tag: 'name:${book.id}',
-                      child: Material(
-                        type: MaterialType.transparency,
-                        child: Text(
-                          book.title,
-                          style: TextStyle(
-                            fontFamily: _serif,
-                            fontWeight: FontWeight.w500,
-                            fontSize: detail
-                                ? 30
-                                : narrow
-                                ? 25
-                                : 29,
-                            height: 1.22,
-                            color: palette.ink,
-                          ),
-                        ),
+                      title: book.title,
+                      style: TextStyle(
+                        fontFamily: _serif,
+                        fontWeight: FontWeight.w500,
+                        fontSize: detail
+                            ? 30
+                            : narrow
+                            ? 25
+                            : 29,
+                        height: 1.22,
+                        color: palette.ink,
                       ),
                     ),
                   ),
                   const SizedBox(height: 8),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      border: Border(
-                        left: BorderSide(
-                          color: palette.tint(book.id).withValues(alpha: .48),
+                  _RouteArrival(
+                    start: .48,
+                    enabled: detail,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        border: Border(
+                          left: BorderSide(
+                            color: palette.tint(book.id).withValues(alpha: .48),
+                          ),
                         ),
                       ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: 7),
-                      child: Text(
-                        _subtitle(book),
-                        style: TextStyle(color: palette.muted, fontSize: 12),
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 7),
+                        child: Text(
+                          _subtitle(book),
+                          style: TextStyle(color: palette.muted, fontSize: 12),
+                        ),
                       ),
                     ),
                   ),
@@ -1222,13 +1303,13 @@ class _PluginStarPage extends StatefulWidget {
   const _PluginStarPage({
     required this.host,
     required this.id,
-    required this.onExit,
+    required this.anchors,
     this.focusCard,
   });
   final _StarShellState host;
   final String id;
   final String? focusCard;
-  final VoidCallback onExit;
+  final _OrbitAnchors anchors;
 
   @override
   State<_PluginStarPage> createState() => _PluginStarPageState();
@@ -1236,7 +1317,7 @@ class _PluginStarPage extends StatefulWidget {
 
 class _PluginStarPageState extends State<_PluginStarPage> {
   final _target = GlobalKey();
-  final _anchors = _OrbitAnchors();
+  _OrbitAnchors get _anchors => widget.anchors;
   bool _focused = false;
   _StarShellState get host => widget.host;
   CatalogController get model => host.model;
@@ -1287,88 +1368,91 @@ class _PluginStarPageState extends State<_PluginStarPage> {
           }
         });
       }
-      return PopScope<void>(
-        onPopInvokedWithResult: (popped, _) {
-          if (popped) widget.onExit();
-        },
-        child: StarPage(
-          children: [
-            _StarTrace(
-              host: host,
-              id: book.id,
-              anchors: _anchors,
-              count: features.length,
-              detail: true,
-              progress: host._still
-                  ? kAlwaysCompleteAnimation
-                  : (ModalRoute.of(context)?.animation ??
-                        kAlwaysCompleteAnimation),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _StarHeader(
-                    host: host,
-                    book: book,
-                    anchors: _anchors,
-                    detail: true,
-                    spread: const AlwaysStoppedAnimation<double>(1),
+      return StarPage(
+        children: [
+          _StarTrace(
+            host: host,
+            id: book.id,
+            anchors: _anchors,
+            count: features.length,
+            detail: true,
+            progress: host._still
+                ? kAlwaysCompleteAnimation
+                : (ModalRoute.of(context)?.animation
+                          ?.drive(CurveTween(curve: const Interval(.16, 1))) ??
+                      kAlwaysCompleteAnimation),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _StarHeader(
+                  host: host,
+                  book: book,
+                  anchors: _anchors,
+                  detail: true,
+                  spread: const AlwaysStoppedAnimation<double>(1),
+                ),
+                if (builtin && features.isNotEmpty) ...[
+                  _RouteArrival(
+                    start: .38,
+                    child: _featureRow(book, features.first, 0, primary: true),
                   ),
-                  if (builtin && features.isNotEmpty) ...[
-                    _featureRow(book, features.first, 0, primary: true),
-                    const SizedBox(height: 18),
-                  ],
-                  if (features.length > (builtin ? 1 : 0)) ...[
-                    Padding(
+                  const SizedBox(height: 18),
+                ],
+                if (features.length > (builtin ? 1 : 0)) ...[
+                  _RouteArrival(
+                    start: .43,
+                    child: Padding(
                       padding: const EdgeInsets.only(left: 33, bottom: 7),
                       child: Text(
                         builtin ? '更多功能' : '插件卡片',
                         style: _heading(context, 16),
                       ),
                     ),
-                    for (var i = builtin ? 1 : 0; i < features.length; i++)
-                      _featureRow(book, features[i], i),
-                  ],
-                  if (builtin || book.enabled && book.hasLogin) ...[
-                    const SizedBox(height: 18),
-                    _pinnedRow(
+                  ),
+                  for (var i = builtin ? 1 : 0; i < features.length; i++)
+                    _RouteArrival(
+                      start: .44,
+                      child: _featureRow(book, features[i], i),
+                    ),
+                ],
+                if (builtin || book.enabled && book.hasLogin) ...[
+                  const SizedBox(height: 18),
+                  _RouteArrival(
+                    start: .50,
+                    child: _pinnedRow(
                       _anchors.end,
                       tint,
                       _pluginAccount(book),
                       primary: true,
                     ),
-                  ],
-                ],
-              ),
-            ),
-            if (!builtin && !book.enabled)
-              const Padding(
-                padding: EdgeInsets.all(12),
-                child: Text('在管理插件中完成信任并启用此插件'),
-              ),
-            if (!builtin && book.enabled) ...[
-              if (error != null)
-                TextButton(
-                  onPressed: () => unawaited(
-                    host._run(
-                      () => model.ensureStarCards(book.id, retry: true),
-                    ),
                   ),
-                  child: Text('$error · 重试'),
-                )
-              else if (!model.starCards.containsKey(book.id))
-                const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: LinearProgressIndicator(),
-                )
-              else if (features.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(14),
-                  child: Text('插件暂无卡片'),
+                ],
+              ],
+            ),
+          ),
+          if (!builtin && !book.enabled)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text('在管理插件中完成信任并启用此插件'),
+            ),
+          if (!builtin && book.enabled) ...[
+            if (error != null)
+              TextButton(
+                onPressed: () => unawaited(
+                  host._run(() => model.ensureStarCards(book.id, retry: true)),
                 ),
-              _PluginPermissions(host: host, book: book),
-            ],
+                child: Text('$error · 重试'),
+              )
+            else if (!model.starCards.containsKey(book.id))
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: LinearProgressIndicator(),
+              )
+            else if (features.isEmpty)
+              const Padding(padding: EdgeInsets.all(14), child: Text('插件暂无卡片')),
+            _PluginPermissions(host: host, book: book),
           ],
-        ),
+        ],
       );
     },
   );
@@ -1462,7 +1546,12 @@ class _PluginStarPageState extends State<_PluginStarPage> {
           children: [
             Expanded(
               child: InkWell(
-                onTap: builtin ? () => host._openService(feature.id) : null,
+                onTap: builtin
+                    ? () => host._openService(
+                        feature.id,
+                        source: _anchors.featureTitle(index),
+                      )
+                    : null,
                 borderRadius: BorderRadius.circular(11),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(minHeight: primary ? 96 : 72),
@@ -1473,17 +1562,20 @@ class _PluginStarPageState extends State<_PluginStarPage> {
                     ),
                     child: Row(
                       children: [
-                        Container(
-                          width: 32,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            color: tint.withValues(alpha: .10),
-                            borderRadius: BorderRadius.circular(9),
-                          ),
-                          child: Icon(
-                            _icons[feature.id] ?? Icons.notes_outlined,
-                            color: tint,
-                            size: 19,
+                        _FeatureFlightIcon(
+                          anchor: builtin ? _anchors.featureTitle(index) : null,
+                          child: Container(
+                            width: 32,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              color: tint.withValues(alpha: .10),
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                            child: Icon(
+                              _icons[feature.id] ?? Icons.notes_outlined,
+                              color: tint,
+                              size: 19,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -1499,14 +1591,29 @@ class _PluginStarPageState extends State<_PluginStarPage> {
                                     fontSize: 10,
                                   ),
                                 ),
-                              Text(
-                                label,
-                                style: TextStyle(
-                                  color: primary ? tint : palette.ink,
-                                  fontSize: primary ? 18 : 16,
-                                  fontWeight: FontWeight.w600,
+                              if (builtin)
+                                _RouteTitle(
+                                  key: _anchors.featureTitle(index),
+                                  tag: (
+                                    'feature',
+                                    _anchors.featureTitle(index),
+                                  ),
+                                  title: label,
+                                  trail: tint,
+                                  style: TextStyle(
+                                    color: primary ? tint : palette.ink,
+                                    fontSize: primary ? 18 : 16,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                )
+                              else
+                                Text(
+                                  label,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
-                              ),
                               if (feature.description.isNotEmpty)
                                 Text(
                                   feature.description,
@@ -1642,8 +1749,14 @@ class _PluginPermissions extends StatelessWidget {
 }
 
 class StarPage extends StatelessWidget {
-  const StarPage({super.key, this.title = '', required this.children});
+  const StarPage({
+    super.key,
+    this.title = '',
+    this.heading,
+    required this.children,
+  });
   final String title;
+  final Widget? heading;
   final List<Widget> children;
 
   @override
@@ -1659,9 +1772,9 @@ class StarPage extends StatelessWidget {
             label: const Text('返回'),
           ),
         ),
-        if (title.isNotEmpty) ...[
+        if (heading != null || title.isNotEmpty) ...[
           const SizedBox(height: 8),
-          Text(title, style: _heading(context, 30)),
+          heading ?? Text(title, style: _heading(context, 30)),
           const SizedBox(height: 16),
         ],
         ...children,
@@ -1725,12 +1838,16 @@ class _Row extends StatelessWidget {
 
 class _OrbitButton extends StatelessWidget {
   const _OrbitButton({
+    required this.id,
+    required this.heading,
     required this.title,
     required this.tint,
     required this.pin,
     required this.primary,
     required this.onTap,
   });
+  final String? id;
+  final GlobalKey heading;
   final String title;
   final Color tint;
   final GlobalKey pin;
@@ -1758,7 +1875,21 @@ class _OrbitButton extends StatelessWidget {
       children: [
         _OrbitPin(pin, tint, primary: primary),
         const SizedBox(width: 8),
-        Expanded(child: Text(title)),
+        Expanded(
+          child: id == null
+              ? Text(title)
+              : _RouteTitle(
+                  key: heading,
+                  tag: ('feature', heading),
+                  title: title,
+                  trail: tint,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: StarPalette.of(context).ink,
+                  ),
+                ),
+        ),
       ],
     ),
   );

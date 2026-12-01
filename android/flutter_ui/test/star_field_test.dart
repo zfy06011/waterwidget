@@ -428,6 +428,85 @@ void main() {
     },
   );
 
+  testWidgets(
+    'detail and function flights return to the original rows and expansion',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 660));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final features = [
+        ...water,
+        const ArchiveFeature('water.devices', '我的设备', '选择默认设备'),
+        const ArchiveFeature('water.account', '账户管理', '管理登录方式'),
+      ];
+      messenger.setMockMethodCallHandler(CatalogController.channel, (
+        call,
+      ) async {
+        if (call.method == 'bootstrap') {
+          return {
+            'books': [
+              plugin('builtin.water', '慧生活', features),
+              plugin('builtin.door', '宿舍门禁', door),
+            ],
+            'starExpanded': ['builtin.water'],
+          };
+        }
+        if (call.method == 'catalog') return [];
+        return null;
+      });
+      Future<void> settleRoute() async {
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 450));
+        await tester.pump();
+      }
+
+      const planet = ValueKey('planet-flight:builtin.water');
+      const feature = ValueKey('title-flight:账户管理');
+      await tester.pumpWidget(const StarFieldApp());
+      await settleRoute();
+      await tester.drag(
+        find.byType(CustomScrollView).hitTestable(),
+        const Offset(0, -65),
+      );
+      await settleRoute();
+      final entry = find.textContaining('查看全部 5');
+      final libraryPosition = tester.getTopLeft(entry).dy;
+      await tester.tap(entry.hitTestable());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 115));
+      expect(find.byKey(planet), findsOneWidget);
+      expect(find.byKey(const ValueKey('title-flight:立即取水')), findsNothing);
+      await settleRoute();
+      expect(find.byKey(planet), findsNothing);
+
+      final row = find.text('账户管理').hitTestable();
+      await tester.ensureVisible(find.text('账户管理'));
+      await tester.pump();
+      final detailPosition = tester.getTopLeft(row).dy;
+      await tester.tap(row);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 85));
+      expect(find.byKey(feature), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await settleRoute();
+      expect(find.byKey(feature), findsNothing);
+      expect(tester.getTopLeft(row).dy, closeTo(detailPosition, .5));
+
+      await tester.tap(row);
+      await settleRoute();
+      await tester.tap(find.text('返回').hitTestable());
+      await settleRoute();
+      expect(tester.getTopLeft(row).dy, closeTo(detailPosition, .5));
+      // The scrolled detail header is offscreen. Return by the fallback and
+      // preserve the library's exact position and the stored expanded card.
+      await tester.binding.handlePopRoute();
+      await settleRoute();
+      expect(tester.getTopLeft(entry).dy, closeTo(libraryPosition, .5));
+      expect(find.text('立即取水').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('switching tabs retires the detail hero at the page handoff', (
     tester,
   ) async {

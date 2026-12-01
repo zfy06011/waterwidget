@@ -8,6 +8,9 @@ class _OrbitAnchors {
   final title = GlobalKey();
   final end = GlobalKey();
   final _features = <GlobalKey>[];
+  final _featureTitles = <int, GlobalKey>{};
+  GlobalKey featureTitle(int index) =>
+      _featureTitles.putIfAbsent(index, GlobalKey.new);
 
   GlobalKey feature(int index) {
     while (_features.length <= index) {

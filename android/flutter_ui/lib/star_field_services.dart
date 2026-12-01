@@ -1,9 +1,16 @@
 part of 'star_field.dart';
 
 class _ServicePage extends StatelessWidget {
-  const _ServicePage({required this.host, required this.id});
+  const _ServicePage({
+    required this.host,
+    required this.id,
+    required this.heading,
+    this.source,
+  });
   final _StarShellState host;
   final String id;
+  final GlobalKey heading;
+  final GlobalKey? source;
 
   VoidCallback action(String name, [String? target]) =>
       () => unawaited(host._run(() => host.model.starAction(name, target)));
@@ -15,22 +22,64 @@ class _ServicePage extends StatelessWidget {
       );
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: host.model,
-    builder: (context, _) => StarPage(
-      title: _titles[id]!,
-      children: switch (id) {
-        'water.start' => _water(context),
-        'water.devices' => _devices(context),
-        'water.wallet' => _wallet(context),
-        'water.tasks' => _tasks(context),
-        'water.account' => _accounts(context),
-        'door.open' => _door(context),
-        'door.history' => _receipts(context),
-        _ => const [],
+  Widget build(BuildContext context) {
+    final palette = StarPalette.of(context);
+    final tint = id.startsWith('door.') ? palette.door : palette.life;
+    return ListenableBuilder(
+      listenable: host.model,
+      builder: (context, _) {
+        final children = switch (id) {
+          'water.start' => _water(context),
+          'water.devices' => _devices(context),
+          'water.wallet' => _wallet(context),
+          'water.tasks' => _tasks(context),
+          'water.account' => _accounts(context),
+          'door.open' => _door(context),
+          'door.history' => _receipts(context),
+          _ => const <Widget>[],
+        };
+        return StarPage(
+          heading: _DestinationHero(
+            child: Row(
+              children: [
+                _FeatureFlightIcon(
+                  anchor: source,
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: tint.withValues(alpha: .10),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Icon(_icons[id], color: tint, size: 21),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _RouteTitle(
+                    key: heading,
+                    title: _titles[id]!,
+                    tag: ('feature', source ?? heading),
+                    style: _heading(context, 30),
+                    trail: tint,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          children: [
+            _RouteArrival(
+              start: source == null ? .14 : .51,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children,
+              ),
+            ),
+          ],
+        );
       },
-    ),
-  );
+    );
+  }
 
   Widget panel(
     BuildContext context,
@@ -39,44 +88,20 @@ class _ServicePage extends StatelessWidget {
     List<Widget> actions,
   ) {
     final palette = StarPalette.of(context);
-    final tint = id.startsWith('door.') ? palette.door : palette.life;
     return _Surface(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(value, style: _heading(context, 24)),
-                    if (description.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 7),
-                        child: Text(
-                          description,
-                          style: TextStyle(color: palette.muted, height: 1.5),
-                        ),
-                      ),
-                  ],
-                ),
+          Text(value, style: _heading(context, 24)),
+          if (description.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 7),
+              child: Text(
+                description,
+                style: TextStyle(color: palette.muted, height: 1.5),
               ),
-              const SizedBox(width: 8),
-              Container(
-                height: 46,
-                width: 46,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: tint.withValues(alpha: .42)),
-                  color: tint.withValues(alpha: .09),
-                ),
-                child: Icon(_icons[id], color: tint, size: 23),
-              ),
-            ],
-          ),
+            ),
           const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 4, children: actions),
         ],

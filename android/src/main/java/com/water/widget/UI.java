@@ -2,6 +2,7 @@ package com.water.widget;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.os.Build;
 import android.view.View;
@@ -47,6 +48,21 @@ public final class UI {
             flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         }
         decor.setSystemUiVisibility(flags);
+        if (!(activity instanceof ConfigActivity)) applyStarTransitions(activity, window);
+    }
+
+    private static void applyStarTransitions(Activity activity, Window window) {
+        SharedPreferences preferences = activity.getSharedPreferences("waterwidget_archive_ui", Context.MODE_PRIVATE);
+        boolean still = preferences.getBoolean("reduced", false) || preferences.getBoolean("starPower", false);
+        if (Build.VERSION.SDK_INT >= 34) {
+            int hold = still ? R.anim.star_page_still : R.anim.star_page_hold;
+            activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN,
+                    still ? R.anim.star_page_still : R.anim.star_page_enter, hold);
+            activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE,
+                    hold, still ? R.anim.star_page_still : R.anim.star_page_exit);
+        } else {
+            window.setWindowAnimations(still ? R.style.StarActivityStill : R.style.StarActivityMotion);
+        }
     }
 
     private static boolean isSystemDark(Activity activity) {

@@ -132,10 +132,6 @@ class StarScene extends ChangeNotifier {
 
   void startDrag() => _sky.beginDrag();
 
-  void fly(String id, bool entering) {
-    if (_running) _sky.fly(id, entering);
-  }
-
   void scroll(double pixelsPerMillisecond) {
     if (_running && pixelsPerMillisecond.abs() > .85) {
       _sky.drift(pixelsPerMillisecond);
@@ -155,14 +151,10 @@ class _BackgroundMotion extends ChangeNotifier {
   double _pulseUntil = 0, _pulseSpeed = 0, _driftStart = 0;
   double _from = 0, _to = 0, _origin = 0, _initialVelocity = 0;
   bool _moving = false;
-  double _duration = 195;
-  String? _visit;
-  double _visitHome = 0;
-  bool _traveling = false;
+  static const double _duration = 195;
 
   void pulse(int direction, double gain) {
     _moving = false;
-    _traveling = false;
     _pulseUntil = elapsed + 440;
     _pulseSpeed = .42 * gain * direction;
   }
@@ -170,30 +162,13 @@ class _BackgroundMotion extends ChangeNotifier {
   void beginDrag() => _origin = depth;
 
   void drift(double speed) {
-    if (_traveling || _pulseUntil > elapsed || velocity.abs() > .04) return;
-    _visit = null;
+    if (_pulseUntil > elapsed || velocity.abs() > .04) return;
     _driftStart = elapsed;
-    _duration = 195;
     _from = depth;
     _to = (depth + speed.sign * .012 * ((speed.abs() - .85) / 2.5).clamp(0, 1))
         .clamp(_origin - .018, _origin + .018);
     _initialVelocity = wake / 20;
     _moving = true;
-  }
-
-  void fly(String id, bool entering) {
-    if (_visit != id) {
-      _visit = id;
-      _visitHome = entering ? depth : depth - .145;
-    }
-    _pulseUntil = 0;
-    velocity = 0;
-    _initialVelocity = wake / 20;
-    _from = depth;
-    _to = _visitHome + (entering ? .145 : 0);
-    _driftStart = elapsed;
-    _duration = entering ? 400 : 300;
-    _moving = _traveling = true;
   }
 
   void step(double tick) {
@@ -210,7 +185,6 @@ class _BackgroundMotion extends ChangeNotifier {
           ((_to - _from) * 6 * p * (1 - p) / _duration +
               _initialVelocity * (1 - 4 * p + 3 * p * p));
       _moving = p < 1;
-      if (!_moving) _traveling = false;
     }
     final remaining = _pulseUntil - tick;
     final target = _pulseSpeed * (remaining / (440 * .47)).clamp(0, 1);
@@ -230,7 +204,6 @@ class _BackgroundMotion extends ChangeNotifier {
     velocity = 0;
     wake = 0;
     _moving = false;
-    _traveling = false;
     notifyListeners();
   }
 }
