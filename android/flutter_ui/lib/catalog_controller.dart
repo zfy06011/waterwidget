@@ -158,8 +158,43 @@ class CatalogController extends ChangeNotifier {
     await refreshExtensions();
   }
 
-  Future<String?> importFile() async {
-    final message = await channel.invokeMethod<String>('import');
+  Future<void> setCapabilityGranted(
+    String id,
+    String capability,
+    bool granted,
+  ) async {
+    await channel.invokeMethod<void>('setCapability', {
+      'id': id,
+      'capability': capability,
+      'granted': granted,
+    });
+    await refreshExtensions();
+  }
+
+  Future<List<ArchiveFeature>?> selectPluginFile(String id) async {
+    final rows = await channel.invokeListMethod<Object?>(
+      'selectPluginFile', {'id': id},
+    );
+    if (rows == null) return null;
+    return [
+      for (final row in rows)
+        ArchiveFeature.fromMap(row as Map<Object?, Object?>),
+    ];
+  }
+
+  Future<Map<String, Object?>?> importFile() async {
+    final result = await channel.invokeMapMethod<Object?, Object?>('import');
+    await refreshExtensions();
+    return result?.map((key, value) => MapEntry(key.toString(), value));
+  }
+
+  Future<void> cancelPluginTrust() => channel.invokeMethod<void>('cancelTrust');
+
+  Future<String?> confirmPluginTrust(String packageName, List<String> signers) async {
+    final message = await channel.invokeMethod<String>('trust', {
+      'packageName': packageName,
+      'signers': signers,
+    });
     await refreshExtensions();
     return message;
   }

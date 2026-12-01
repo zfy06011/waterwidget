@@ -15,6 +15,10 @@ import com.water.widget.builtin.migrateBuiltinFavorites
 import com.water.widget.plugin.PluginImportResult
 import com.water.widget.plugin.PluginRegistry
 import com.water.widget.plugin.PluginResult
+import com.water.widget.plugin.SelectedFileTarget
+import com.water.widget.plugin.SelectedPluginFile
+import com.water.widget.plugin.PluginCallException
+import kotlinx.coroutines.withContext
 import com.water.widget.ui.description
 import com.water.widget.ui.DashboardSection
 import io.flutter.embedding.android.FlutterActivity
@@ -29,7 +33,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
 /** Visual shell. The bridge only opens existing business screens; it never executes their actions. */
@@ -40,6 +43,8 @@ class ShelfPreviewActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private var watch: Job? = null
     private var importReply: MethodChannel.Result? = null
+    private var fileReply: Pair<SelectedFileTarget, MethodChannel.Result>? = null
+    private var choosingFile = false
 
     override fun getInitialRoute() = "/"
 
@@ -78,14 +83,31 @@ class ShelfPreviewActivity : FlutterActivity() {
             }
             "catalog" -> async(result) {
                 registry.listedPlugins().map { plugin ->
-                    val label = withContext(Dispatchers.IO) {
-                        runCatching {
-                            packageManager.getApplicationLabel(packageManager.getApplicationInfo(plugin.packageName, 0)).toString()
-                        }.getOrDefault(plugin.packageName)
-                    }
-                    mapOf("id" to plugin.packageName, "title" to label, "publisher" to plugin.packageName,
-                        "status" to when { !plugin.installed -> "待安装"; plugin.enabled -> "已启用"; else -> "已停用" },
-                        "enabled" to (plugin.enabled && plugin.installed), "code" to "EXT")
+                    val descriptor = plugin.descriptor
+                    mapOf("id" to plugin.packageName,
+                        "title" to (descriptor?.title ?: plugin.packageName),
+                        "publisher" to plugin.packageName,
+                        "versionName" to descriptor?.versionName,
+                        "versionCode" to descriptor?.versionCode,
+                        "category" to descriptor?.category,
+                        "declaredProtocol" to descriptor?.declaredProtocol,
+                        "capabilities" to plugin.capabilities.map { capability ->
+                            mapOf(
+                                "id" to capability.id,
+                                "title" to capability.title,
+                                "description" to capability.description,
+                                "risk" to capability.risk,
+                                "granted" to capability.granted,
+                                "grantable" to capability.grantable
+                            )
+                        },
+                        "status" to when {
+                            !plugin.installed -> "待安装"
+                            !plugin.trusted -> "未信任"
+                            plugin.enabled -> "已启用"
+                            else -> "已停用"
+                        },
+                        "enabled" to (plugin.enabled && plugin.installed && plugin.trusted), "code" to "EXT")
                 }
             }
             "favorites" -> {
@@ -104,9 +126,28 @@ class ShelfPreviewActivity : FlutterActivity() {
             }
             "enable" -> async(result) {
                 val id = call.argument<String>("id") ?: error("缺少插件标识")
-                require(registry.installedPlugins().any { it.packageName == id }) { "请先安装插件" }
+                require(registry.installedPlugins().any { it.packageName == id && it.trusted }) {
+                    "请先安装插件，并导入 APK 确认签名信任"
+                }
                 registry.setEnabled(id, call.argument<Boolean>("value") == true)
                 null
+            }
+            "cancelTrust" -> {
+                registry.cancelPendingTrust()
+                result.success(null)
+            }
+            "setCapability" -> async(result) {
+                val packageName = call.argument<String>("id") ?: error("缺少插件标识")
+                val capability = call.argument<String>("capability") ?: error("缺少能力标识")
+                val granted = call.argument<Boolean>("granted") == true
+                registry.setCapabilityGranted(packageName, capability, granted)
+                null
+            }
+            "trust" -> async(result) {
+                val packageName = call.argument<String>("packageName") ?: error("缺少插件包名")
+                val signers = call.argument<List<String>>("signers")?.toSet().orEmpty()
+                registry.confirmPluginTrust(packageName, signers)
+                "已信任并登记插件，请通过系统安装后启用"
             }
             "watch" -> {
                 watch?.cancel()
@@ -145,8 +186,36 @@ class ShelfPreviewActivity : FlutterActivity() {
                     catch (_: android.content.ActivityNotFoundException) { result.error("destination", "此页面暂不可用", null) }
                 }
             }
+            "selectPluginFile" -> {
+                if (choosingFile || importReply != null) {
+                    result.error("busy", "已有文件选择操作", null)
+                    return
+                }
+                val id = call.argument<String>("id")
+                if (id == null) {
+                    result.error("plugin", "缺少插件标识", null)
+                    return
+                }
+                choosingFile = true
+                scope.launch {
+                    try {
+                        val target = registry.selectedFileTarget(id)
+                            ?: throw SecurityException("请先启用插件，并确认其支持文件协议及已授权")
+                        fileReply = target to result
+                        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                        }, 7614)
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) {
+                        fileReply = null
+                        choosingFile = false
+                        result.error("plugin_file", e.localizedMessage ?: "无法选择文件", null)
+                    }
+                }
+            }
             "import" -> {
-                if (importReply != null) { result.error("busy", "正在导入插件", null); return }
+                if (importReply != null || choosingFile) { result.error("busy", "已有文件选择操作", null); return }
                 importReply = result
                 try {
                     startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -176,6 +245,45 @@ class ShelfPreviewActivity : FlutterActivity() {
     @Deprecated("Activity result forwarded by FlutterActivity")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 7614) {
+            val (target, reply) = fileReply ?: return
+            fileReply = null
+            val uri = data?.data
+            if (resultCode != RESULT_OK || uri == null) {
+                choosingFile = false
+                reply.success(null)
+                return
+            }
+            scope.launch {
+                try {
+                    require(uri.scheme == "content") { "请选择系统文件选择器提供的文件" }
+                    require(registry.selectedFileTarget(target.packageName) == target) {
+                        "插件身份或授权已变化，请重新选择"
+                    }
+                    val (bytes, mime) = withContext(Dispatchers.IO) {
+                        val mime = SelectedPluginFile.safeMimeType(contentResolver.getType(uri))
+                        val input = contentResolver.openInputStream(uri)
+                            ?: error("无法读取所选文件")
+                        input.use { SelectedPluginFile.readBounded(it) } to mime
+                    }
+                    when (val response = registry.importSelectedFile(target, bytes, mime)) {
+                        is PluginResult.Success -> reply.success(response.cards.map {
+                            mapOf("id" to it.id, "title" to it.title, "description" to it.body)
+                        })
+                        is PluginResult.Failure ->
+                            reply.error("plugin_file", response.reason.description(), null)
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (e: PluginCallException) {
+                    reply.error("plugin_file", e.reason.description(), null)
+                } catch (_: Exception) {
+                    reply.error("plugin_file", "无法读取或交付所选文件，请检查授权及文件", null)
+                } finally {
+                    choosingFile = false
+                }
+            }
+            return
+        }
         if (requestCode != 7613) return
         val reply = importReply ?: return
         importReply = null
@@ -183,7 +291,16 @@ class ShelfPreviewActivity : FlutterActivity() {
         if (resultCode != RESULT_OK || uri == null) { reply.success(null); return }
         async(reply) {
             when (val r = registry.importPlugin(this, uri)) {
-                is PluginImportResult.Accepted -> "已登记插件，请通过系统安装后启用"
+                is PluginImportResult.Accepted -> mapOf(
+                    "status" to "accepted",
+                    "message" to "插件已登记，请通过系统安装后启用"
+                )
+                is PluginImportResult.NeedsTrust -> mapOf(
+                    "status" to "needsTrust",
+                    "packageName" to r.packageName,
+                    "signers" to r.signerCertificateSha256.sorted(),
+                    "previouslyTrusted" to r.previouslyTrusted
+                )
                 is PluginImportResult.Rejected -> throw IllegalArgumentException(r.reason)
             }
         }

@@ -7,7 +7,6 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.DeadObjectException
 import android.os.IBinder
-import android.os.Parcel
 import android.os.TransactionTooLargeException
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
@@ -38,16 +37,41 @@ class PluginClient internal constructor(
     private val responseTimeoutMillis: Long = 2_000,
     private val totalTimeoutMillis: Long = 5_000
 ) {
-    constructor(context: Context) : this(AndroidPluginTransport(context.applicationContext))
+    constructor(context: Context) : this(
+        AndroidPluginTransport(
+            context.applicationContext,
+            AndroidPluginPreferences(context.applicationContext)::trustedSigners
+        )
+    )
 
     suspend fun fetchCards(packageName: String, requestJson: String = "{}"): PluginResult =
         watchCards(packageName, requestJson).first()
+
+    internal suspend fun importSelectedFile(
+        packageName: String,
+        bytes: ByteArray,
+        mimeType: String,
+        authorize: suspend () -> Boolean
+    ): PluginResult {
+        if (bytes.size > PluginContract.MAX_SELECTED_FILE_BYTES) {
+            return PluginResult.Failure(PluginFailure.FILE_TOO_LARGE)
+        }
+        return watchCards(
+            packageName, "{}",
+            minimumVersion = PluginContract.FILE_VERSION,
+            authorize = authorize,
+            fetch = { remote -> remote.importSelectedFile(bytes, mimeType) }
+        ).first()
+    }
 
     // The registry keeps collecting after success so a later binder death replaces the cards.
     internal fun watchCards(
         packageName: String,
         requestJson: String,
-        started: TimeMark = TimeSource.Monotonic.markNow()
+        started: TimeMark = TimeSource.Monotonic.markNow(),
+        minimumVersion: Int = PluginContract.VERSION,
+        authorize: suspend () -> Boolean = { true },
+        fetch: (PluginBinder) -> String = { it.fetchCards(requestJson) }
     ): Flow<PluginResult> = flow {
         val died = CompletableDeferred<Unit>()
         val diedResult = PluginResult.Failure(PluginFailure.PLUGIN_DIED)
@@ -68,10 +92,14 @@ class PluginClient internal constructor(
                                 link.register()
                                 remote.protocolVersion()
                             }
-                            if (version != PluginContract.VERSION) {
+                            if (version !in minimumVersion..PluginContract.FILE_VERSION) {
                                 PluginResult.Failure(PluginFailure.PROTOCOL_INCOMPATIBLE)
                             } else {
-                                call(packageName) { PluginContract.parseCards(remote.fetchCards(requestJson)) }
+                                if (!authorize()) {
+                                    PluginResult.Failure(PluginFailure.PERMISSION_DENIED)
+                                } else {
+                                    call(packageName) { PluginContract.parseCards(fetch(remote)) }
+                                }
                             }
                         } catch (error: Throwable) {
                             currentCoroutineContext().ensureActive()
@@ -108,12 +136,14 @@ class PluginClient internal constructor(
 }
 
 /**
- * Kotlin client surface for IPluginService. The proxy follows the AIDL declaration's
- * descriptor, transaction order and Parcel layout, and works with a generated plugin Stub.
+ * Small Kotlin surface used by the registry and tests. Android connections are backed by
+ * the generated AIDL proxy so host and plugin APKs share one transaction definition.
  */
 abstract class PluginBinder(val binder: IBinder) {
     abstract fun protocolVersion(): Int
     abstract fun fetchCards(requestJson: String): String
+    open fun importSelectedFile(bytes: ByteArray, mimeType: String): String =
+        throw PluginCallException(PluginFailure.PROTOCOL_INCOMPATIBLE)
 }
 
 internal fun interface PluginTransport {
@@ -193,9 +223,19 @@ private class DeathLink(private val binder: IBinder, onDeath: () -> Unit) {
     }
 }
 
-internal class AndroidPluginTransport(private val context: Context) : PluginTransport {
+internal class AndroidPluginTransport(
+    private val context: Context,
+    private val trustedSigners: (String) -> Set<String>
+) : PluginTransport {
     override fun connect(packageName: String, onDeath: () -> Unit): PluginConnection =
-        AndroidPluginConnection(context, packageName, onDeath)
+        AndroidPluginConnection(context, packageName, trustedSigners, onDeath)
+
+    data class TrustedService(
+        val component: ComponentName,
+        val currentSigners: Set<String>,
+        val installTime: Long,
+        val updateTime: Long
+    )
 
     companion object {
         fun services(context: Context, packageName: String? = null): List<ComponentName> {
@@ -207,31 +247,51 @@ internal class AndroidPluginTransport(private val context: Context) : PluginTran
                 .map { ComponentName(it.packageName, it.name) }
                 .distinct()
         }
+
+        fun requireTrustedService(
+            context: Context,
+            packageName: String,
+            trustedSigners: Set<String>
+        ): TrustedService {
+            if (trustedSigners.isEmpty()) throw PluginCallException(PluginFailure.UNTRUSTED)
+            val info = context.packageManager.getPackageInfo(
+                packageName,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+            )
+            val signingInfo = info.signingInfo ?: throw PluginCallException(PluginFailure.UNTRUSTED)
+            val current = signingInfo.apkContentsSigners.orEmpty()
+                .mapTo(mutableSetOf()) { PluginImporter.fingerprint(it.toByteArray()) }
+            val history = signingInfo.signingCertificateHistory.orEmpty()
+                .mapTo(mutableSetOf()) { PluginImporter.fingerprint(it.toByteArray()) }
+            if (!PluginImporter.signerMatches(current, history, trustedSigners)) {
+                throw PluginCallException(PluginFailure.UNTRUSTED)
+            }
+            val component = services(context, packageName).singleOrNull()
+                ?: throw PluginCallException(PluginFailure.UNKNOWN, "Expected one exported plugin service")
+            return TrustedService(component, current, info.firstInstallTime, info.lastUpdateTime)
+        }
     }
 }
 
 private class AndroidPluginConnection(
     private val context: Context,
-    packageName: String,
+    private val packageName: String,
+    private val trustedSigners: (String) -> Set<String>,
     private val onDeath: () -> Unit
 ) : PluginConnection, ServiceConnection {
     private val remote = CompletableDeferred<PluginBinder>()
     private val closed = AtomicBoolean(false)
     private val needsUnbind = AtomicBoolean(false)
+    private val expectedService = AtomicReference<AndroidPluginTransport.TrustedService?>()
 
     init {
         bindingExecutor.execute {
             if (closed.get()) return@execute
             try {
-                val services = AndroidPluginTransport.services(context, packageName)
-                if (services.isEmpty()) {
-                    context.packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
-                    throw PluginCallException(PluginFailure.UNKNOWN, "Plugin service unavailable")
-                }
-                val service = services.singleOrNull()
-                    ?: throw PluginCallException(PluginFailure.UNKNOWN, "Multiple plugin services")
+                val service = requireTrustedService()
                 if (closed.get()) return@execute
-                val intent = Intent(PluginContract.BIND_ACTION).setComponent(service)
+                expectedService.set(service)
+                val intent = Intent(PluginContract.BIND_ACTION).setComponent(service.component)
                 try {
                     if (!context.bindService(intent, Context.BIND_AUTO_CREATE, bindingExecutor, this)) {
                         throw PluginCallException(PluginFailure.UNKNOWN, "Plugin bind rejected")
@@ -255,8 +315,24 @@ private class AndroidPluginConnection(
     }
 
     override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-        remote.complete(ParcelPluginBinder(binder))
+        if (closed.get()) return
+        val expected = expectedService.get()
+        if (expected == null || name != expected.component ||
+            runCatching { requireTrustedService() }.getOrNull() != expected
+        ) {
+            remote.completeExceptionally(PluginCallException(PluginFailure.UNTRUSTED))
+            return
+        }
+        val descriptor = runCatching { binder.getInterfaceDescriptor() }.getOrNull()
+        if (descriptor != PluginContract.DESCRIPTOR) {
+            remote.completeExceptionally(PluginCallException(PluginFailure.PROTOCOL_INCOMPATIBLE))
+            return
+        }
+        remote.complete(AidlPluginBinder(binder))
     }
+
+    private fun requireTrustedService() =
+        AndroidPluginTransport.requireTrustedService(context, packageName, trustedSigners(packageName))
 
     override fun onServiceDisconnected(name: ComponentName) = onDeath()
 
@@ -271,33 +347,16 @@ private class AndroidPluginConnection(
     }
 }
 
-private class ParcelPluginBinder(binder: IBinder) : PluginBinder(binder) {
-    override fun protocolVersion(): Int =
-        transact(IBinder.FIRST_CALL_TRANSACTION, read = Parcel::readInt)
+private class AidlPluginBinder(binder: IBinder) : PluginBinder(binder) {
+    private val service = IPluginService.Stub.asInterface(binder)
+
+    override fun protocolVersion(): Int = service.protocolVersion()
 
     override fun fetchCards(requestJson: String): String =
-        transact(IBinder.FIRST_CALL_TRANSACTION + 1, write = { it.writeString(requestJson) }) {
-            it.readString() ?: throw PluginCallException(PluginFailure.MALFORMED)
-        }
+        service.fetchCards(requestJson)
+            ?: throw PluginCallException(PluginFailure.MALFORMED)
 
-    private inline fun <T> transact(
-        code: Int,
-        write: (Parcel) -> Unit = {},
-        read: (Parcel) -> T
-    ): T {
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
-        try {
-            data.writeInterfaceToken(PluginContract.DESCRIPTOR)
-            write(data)
-            if (!binder.transact(code, data, reply, 0)) {
-                throw PluginCallException(PluginFailure.PROTOCOL_INCOMPATIBLE)
-            }
-            reply.readException()
-            return read(reply)
-        } finally {
-            reply.recycle()
-            data.recycle()
-        }
-    }
+    override fun importSelectedFile(bytes: ByteArray, mimeType: String): String =
+        service.importSelectedFile(bytes, mimeType)
+            ?: throw PluginCallException(PluginFailure.MALFORMED)
 }

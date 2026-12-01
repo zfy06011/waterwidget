@@ -3,7 +3,6 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
@@ -76,6 +75,7 @@ android {
             java.directories += "../src/main/java"
             kotlin.directories += "../src/main/kotlin"
             res.directories += "../src/main/res"
+            aidl.srcDir("../../plugin-api/src/main/aidl")
         }
         getByName("test") {
             kotlin.directories += "../src/test/kotlin"
@@ -85,6 +85,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
     }
 
     packaging {

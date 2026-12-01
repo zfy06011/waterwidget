@@ -56,6 +56,9 @@ class HostFixture {
   bool pendingRecharge = false;
   bool includeExternal = false;
   bool externalEnabled = false;
+  bool includeCapabilities = false;
+  bool externalNetworkGranted = false;
+  int capabilityUpdates = 0;
   int imports = 0;
   List<Map<String, Object>> modules = [
     {
@@ -112,6 +115,25 @@ class HostFixture {
                 'status': externalEnabled ? '已启用' : '已停用',
                 'enabled': externalEnabled,
                 'code': 'EXT',
+                if (includeCapabilities)
+                  'capabilities': [
+                    {
+                      'id': 'host.network.request',
+                      'title': '宿主网络请求',
+                      'description': '通过宿主网络代理发起请求',
+                      'risk': '中',
+                      'granted': externalNetworkGranted,
+                      'grantable': true,
+                    },
+                    {
+                      'id': 'device.door.unlock',
+                      'title': '门禁开锁',
+                      'description': '高风险能力',
+                      'risk': '极高',
+                      'granted': false,
+                      'grantable': false,
+                    },
+                  ],
               },
           ];
         case 'favorites':
@@ -128,6 +150,10 @@ class HostFixture {
           return null;
         case 'enable':
           externalEnabled = args['value'] as bool;
+          return null;
+        case 'setCapability':
+          capabilityUpdates++;
+          externalNetworkGranted = args['granted'] as bool;
           return null;
         case 'import':
           imports++;
@@ -409,6 +435,27 @@ void main() {
       expect(host.imports, 1);
     },
   );
+  testWidgets(
+    'plugin detail shows host capabilities and blocks dangerous requests',
+    (t) async {
+      final host = HostFixture()
+        ..includeExternal = true
+        ..includeCapabilities = true
+        ..install();
+      await layout(t, const ArchiveApp());
+      await tap(t, find.byTooltip('管理插件'));
+      await tap(t, find.text('校园日历'));
+      expect(find.text('插件能力与权限'), findsOneWidget);
+      expect(find.text('宿主网络请求'), findsOneWidget);
+      expect(find.text('门禁开锁'), findsOneWidget);
+      expect(find.text('禁止授权'), findsOneWidget);
+      await tap(t, find.byType(Switch));
+      expect(host.externalNetworkGranted, isTrue);
+      expect(host.capabilityUpdates, 1);
+      expect(t.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'persisted favorite restores home and links directly to its business page',
     (t) async {

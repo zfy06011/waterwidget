@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   validate:
-    name: Validate Android build
+    name: Validate Android, Flutter and plugin APKs
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
 
@@ -32,47 +32,72 @@ jobs:
           java-version: '21'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
-      - name: Install required Android SDK packages
-        run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          sdkmanager "platforms;android-37.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.5.0'
 
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.7'
+          channel: stable
+          cache: true
+
       - name: Use offline test configuration
         run: cp secrets.properties.example secrets.properties
+        working-directory: android
 
-      - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace --info
+      - name: Resolve Flutter dependencies
+        run: flutter pub get
+        working-directory: android/flutter_ui
 
-      - name: Run Android lint
-        run: ./gradlew lintDebug --no-daemon --stacktrace
+      - name: Analyze Flutter code
+        run: flutter analyze --no-pub lib test
+        working-directory: android/flutter_ui
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --no-daemon --stacktrace --info
+      - name: Run Flutter tests
+        run: flutter test --no-pub
+        working-directory: android/flutter_ui
 
-      - name: Compile Android instrumentation tests
-        run: ./gradlew assembleDebugAndroidTest --no-daemon --stacktrace
+      - name: Run Android unit tests, lint and debug builds
+        run: bash ./gradlew testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest --no-daemon --stacktrace
+        working-directory: android
 
-      - name: Upload test reports
+      - name: Build Flutter archive preview
+        run: bash ./gradlew -PclientFixPreview=true :app:assembleRelease --no-daemon --stacktrace
+        working-directory: android
+
+      - name: Build water plugin APK and tests
+        run: gradle -p plugins/water testDebugUnitTest assembleDebug --no-daemon --stacktrace
+
+      - name: Build door plugin APK and tests
+        run: gradle -p plugins/door testDebugUnitTest assembleDebug --no-daemon --stacktrace
+
+      - name: Upload validation reports and APKs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: WaterWidget-test-reports
+          name: WaterWidget-validation
           path: |
-            app/build/reports/tests/**
-            app/build/test-results/**
+            android/app/build/reports/**
+            android/app/build/test-results/**
+            android/app/build/outputs/apk/debug/*.apk
+            android/app/build/outputs/apk/release/*.apk
+            plugins/water/app/build/reports/**
+            plugins/water/app/build/test-results/**
+            plugins/water/app/build/outputs/apk/debug/*.apk
+            plugins/door/app/build/reports/**
+            plugins/door/app/build/test-results/**
+            plugins/door/app/build/outputs/apk/debug/*.apk
           if-no-files-found: ignore
-
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: WaterWidget-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
 
   release:
     name: Build and publish Android release
@@ -92,10 +117,12 @@ jobs:
           java-version: '21'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
-      - name: Install required Android SDK packages
-        run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          sdkmanager "platforms;android-37.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -107,6 +134,7 @@ jobs:
           version_name="$(sed -n 's/^[[:space:]]*versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -n 1)"
           test -n "$version_name"
           test "$GITHUB_REF_NAME" = "v$version_name"
+        working-directory: android
 
       - name: Generate secrets.properties
         env:
@@ -126,6 +154,11 @@ jobs:
           printf 'APP_SIGN_SALT=%s\n' "$APP_SIGN_SALT" >> secrets.properties
           printf 'MINI_SIGN_SALT=%s\n' "$MINI_SIGN_SALT" >> secrets.properties
           printf 'API_CID=%s\n' "$API_CID" >> secrets.properties
+        working-directory: android
+
+      - name: Run unit tests and lint
+        run: bash ./gradlew testDebugUnitTest lintDebug --no-daemon --stacktrace
+        working-directory: android
 
       - name: Check release signing configuration
         env:
@@ -139,12 +172,6 @@ jobs:
           test -n "$ANDROID_KEY_ALIAS"
           test -n "$ANDROID_KEY_PASSWORD"
 
-      - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace --info
-
-      - name: Run Android lint
-        run: ./gradlew lintDebug --no-daemon --stacktrace
-
       - name: Build signed release APK
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -153,7 +180,8 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/waterwidget-release.jks"
-          ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/waterwidget-release.jks" ./gradlew assembleRelease --no-daemon --stacktrace --info
+          ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/waterwidget-release.jks" bash ./gradlew assembleRelease --no-daemon --stacktrace
+        working-directory: android
 
       - name: Verify release APK signature
         env:
@@ -170,17 +198,18 @@ jobs:
           printf '%s\n' "$signer_output"
           actual_cert_sha256="$(printf '%s\n' "$signer_output" | awk -F': ' '/Signer #1 certificate SHA-256 digest/ {print $2; exit}')"
           test "$actual_cert_sha256" = "$EXPECTED_RELEASE_CERT_SHA256"
+        working-directory: android
 
       - name: Preserve R8 mapping
         uses: actions/upload-artifact@v4
         with:
           name: WaterWidget-${{ github.ref_name }}-r8-mapping
-          path: app/build/outputs/mapping/release/mapping.txt
+          path: android/app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
 
       - name: Prepare release APK
         run: |
-          apk_path="app/build/outputs/apk/release/app-release.apk"
+          apk_path="android/app/build/outputs/apk/release/app-release.apk"
           test -f "$apk_path"
           mkdir -p "$RUNNER_TEMP/release-assets"
           cp "$apk_path" "$RUNNER_TEMP/release-assets/WaterWidget-${GITHUB_REF_NAME}-release.apk"

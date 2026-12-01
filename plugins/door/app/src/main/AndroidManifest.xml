@@ -4,6 +4,8 @@
         android:icon="@drawable/ic_plugin"
         android:label="宿舍门禁"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <meta-data android:name="com.water.widget.plugin.CATEGORY" android:value="campus" />
+        <meta-data android:name="com.water.widget.plugin.PROTOCOL_VERSION" android:value="1" />
         <activity
             android:name=".DoorActivity"
             android:exported="true">

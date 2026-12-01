@@ -4,33 +4,76 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import java.io.File
-import java.security.MessageDigest
+import java.io.InputStream
+import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
 import org.xmlpull.v1.XmlPullParser
 
+internal class PluginImportException(message: String) : Exception(message)
+
 internal object AndroidPluginApkReader {
+    internal const val MAX_APK_BYTES = 100L * 1024L * 1024L
+    private const val TEMP_PREFIX = "plugin-import-"
+
     fun read(context: Context, uri: Uri): PluginApkFacts? {
-        return try {
-            val apk = File.createTempFile("plugin-import-", ".apk", context.cacheDir)
-            try {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    apk.outputStream().use { output -> input.copyTo(output) }
-                } ?: return null
-                readArchive(context.packageManager, apk)
-            } finally {
-                apk.delete()
+        val apk = File.createTempFile(TEMP_PREFIX, ".apk", context.cacheDir)
+        try {
+            val input = context.contentResolver.openInputStream(uri) ?: return null
+            input.use { source ->
+                apk.outputStream().use { destination ->
+                    copyBounded(source, destination)
+                }
             }
+            if (apk.length() == 0L) return null
+            return readArchive(context.packageManager, apk)
+        } catch (error: PluginImportException) {
+            throw error
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-            null
+            return null
+        } finally {
+            // A failed delete is harmless to the import result; old leftovers are pruned next time.
+            runCatching { apk.delete() }
+            pruneStaleFiles(context.cacheDir)
         }
+    }
+
+    internal fun copyBounded(
+        input: InputStream,
+        output: OutputStream,
+        maxBytes: Long = MAX_APK_BYTES
+    ): Long {
+        require(maxBytes > 0)
+        val buffer = ByteArray(16 * 1024)
+        var total = 0L
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            if (count == 0) continue
+            total += count
+            if (total > maxBytes) {
+                throw PluginImportException("APK 文件超过 100 MB 导入上限")
+            }
+            output.write(buffer, 0, count)
+        }
+        return total
+    }
+
+    private fun pruneStaleFiles(cacheDir: File) {
+        val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+        cacheDir.listFiles()
+            ?.filter { it.isFile && it.name.startsWith(TEMP_PREFIX) && it.lastModified() < cutoff }
+            ?.forEach { runCatching { it.delete() } }
     }
 
     @Suppress("DEPRECATION") // Android 13 archive verification also requires GET_SIGNATURES.
     private fun readArchive(manager: PackageManager, apk: File): PluginApkFacts? {
         val serviceFlags = PackageManager.GET_SERVICES or PackageManager.MATCH_DISABLED_COMPONENTS
         val signedFlags = serviceFlags or PackageManager.GET_SIGNATURES or PackageManager.GET_SIGNING_CERTIFICATES
-        val signed = manager.getPackageArchiveInfo(apk.path, PackageManager.PackageInfoFlags.of(signedFlags.toLong()))
+        val signed = manager.getPackageArchiveInfo(
+            apk.path,
+            PackageManager.PackageInfoFlags.of(signedFlags.toLong())
+        )
         // A parseable APK with an invalid or missing signature still needs a signature rejection.
         val info = signed ?: manager.getPackageArchiveInfo(
             apk.path,
@@ -42,20 +85,22 @@ internal object AndroidPluginApkReader {
             val application = info.applicationInfo ?: return null
             application.sourceDir = apk.path
             application.publicSourceDir = apk.path
-            // ServiceInfo contains the exported flag, but does not expose archive intent filters.
             manager.getResourcesForApplication(application).assets
                 .openXmlResourceParser("AndroidManifest.xml").use { pluginActionServices(it, packageName) }
         } else {
             emptySet()
         }
-        val sha256 = MessageDigest.getInstance("SHA-256")
-        val signers = signed?.signingInfo?.apkContentsSigners.orEmpty().mapTo(mutableSetOf()) {
-            sha256.digest(it.toByteArray()).joinToString("") { byte -> "%02x".format(byte) }
-        }
+        val signingInfo = signed?.signingInfo
+        val currentSigners = signingInfo?.apkContentsSigners.orEmpty()
+            .mapTo(mutableSetOf()) { PluginImporter.fingerprint(it.toByteArray()) }
+        val signingHistory = signingInfo?.signingCertificateHistory.orEmpty()
+            .mapTo(mutableSetOf()) { PluginImporter.fingerprint(it.toByteArray()) }
+            .ifEmpty { currentSigners }
         return PluginApkFacts(
-            packageName,
-            services.map { PluginApkService(it.exported, it.name in actionServices) },
-            signers
+            packageName = packageName,
+            services = services.map { PluginApkService(it.exported, it.name in actionServices) },
+            signerCertificateSha256 = currentSigners,
+            signingCertificateHistorySha256 = signingHistory
         )
     }
 

@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,10 +53,16 @@ internal class DashboardPlugins(
     val results: Map<String, PluginResult>,
     val saving: List<String>,
     val saveFailures: List<String>,
+    val savingCapabilities: List<String>,
     val importing: Boolean,
     val importFailure: String?,
+    val pendingTrust: PluginImportResult.NeedsTrust?,
+    val trusting: Boolean,
     val onImport: (Uri) -> Unit,
-    val onEnabledChange: (String, Boolean) -> Unit
+    val onTrustConfirm: (PluginImportResult.NeedsTrust) -> Unit,
+    val onTrustCancel: () -> Unit,
+    val onEnabledChange: (String, Boolean) -> Unit,
+    val onCapabilityChange: (String, String, Boolean) -> Unit
 )
 
 @Composable
@@ -64,9 +72,12 @@ internal fun rememberDashboardPlugins(registry: PluginRegistry, coreRendered: De
     var refresh by remember(registry) { mutableStateOf(0) }
     var importing by remember(registry) { mutableStateOf(false) }
     var importFailure by remember(registry) { mutableStateOf<String?>(null) }
+    var pendingTrust by remember(registry) { mutableStateOf<PluginImportResult.NeedsTrust?>(null) }
+    var trusting by remember(registry) { mutableStateOf(false) }
     val results = remember(registry) { mutableStateMapOf<String, PluginResult>() }
     val saving = remember(registry) { mutableStateListOf<String>() }
     val saveFailures = remember(registry) { mutableStateListOf<String>() }
+    val savingCapabilities = remember(registry) { mutableStateListOf<String>() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current.applicationContext
 
@@ -94,27 +105,76 @@ internal fun rememberDashboardPlugins(registry: PluginRegistry, coreRendered: De
     }
 
     val onImport: (Uri) -> Unit = { uri ->
-        if (!importing) {
+        if (!importing && !trusting && pendingTrust == null) {
             importing = true
             importFailure = null
             scope.launch {
                 try {
                     when (val result = registry.importPlugin(context, uri)) {
                         is PluginImportResult.Accepted -> refresh++
+                        is PluginImportResult.NeedsTrust -> pendingTrust = result
                         is PluginImportResult.Rejected -> importFailure = result.reason
                     }
-                } catch (_: RuntimeException) {
+                } catch (_: Exception) {
                     currentCoroutineContext().ensureActive()
-                    importFailure = "无法保存插件登记"
+                    importFailure = "插件导入失败，请检查 APK 文件和大小限制"
                 } finally {
                     importing = false
                 }
             }
         }
     }
+    val onTrustConfirm: (PluginImportResult.NeedsTrust) -> Unit = { request ->
+        if (!trusting) {
+            trusting = true
+            scope.launch {
+                try {
+                    registry.confirmPluginTrust(request.packageName, request.signerCertificateSha256)
+                    pendingTrust = null
+                    refresh++
+                } catch (_: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    importFailure = "无法保存插件签名信任记录"
+                } finally {
+                    trusting = false
+                }
+            }
+        }
+    }
+
+    val onCapabilityChange: (String, String, Boolean) -> Unit = { packageName, capability, granted ->
+        val key = "$packageName::$capability"
+        if (key !in savingCapabilities) {
+            savingCapabilities.add(key)
+            scope.launch {
+                try {
+                    registry.setCapabilityGranted(packageName, capability, granted)
+                    listed = registry.listedPlugins()
+                } catch (_: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    importFailure = "无法保存插件权限，请重新检查插件签名和能力声明"
+                } finally {
+                    savingCapabilities.remove(key)
+                }
+            }
+        }
+    }
+
     return DashboardPlugins(
-        listed, discoveryFailed, results, saving, saveFailures, importing, importFailure, onImport
-    ) { packageName, enabled ->
+        listed = listed,
+        discoveryFailed = discoveryFailed,
+        results = results,
+        saving = saving,
+        saveFailures = saveFailures,
+        savingCapabilities = savingCapabilities,
+        importing = importing,
+        importFailure = importFailure,
+        pendingTrust = pendingTrust,
+        trusting = trusting,
+        onImport = onImport,
+        onTrustConfirm = onTrustConfirm,
+        onTrustCancel = { if (!trusting) { registry.cancelPendingTrust(); pendingTrust = null } },
+        onEnabledChange = { packageName, enabled ->
         if (packageName !in saving) {
             saving.add(packageName)
             saveFailures.remove(packageName)
@@ -134,7 +194,9 @@ internal fun rememberDashboardPlugins(registry: PluginRegistry, coreRendered: De
                 }
             }
         }
-    }
+    },
+        onCapabilityChange = onCapabilityChange
+    )
 }
 
 @Composable
@@ -142,6 +204,38 @@ internal fun PluginPage(state: DashboardPlugins) {
     val colors = MaterialTheme.colorScheme
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(state.onImport)
+    }
+    state.pendingTrust?.let { request ->
+        AlertDialog(
+            onDismissRequest = state.onTrustCancel,
+            title = { Text(if (request.previouslyTrusted) "插件签名发生变化" else "确认信任插件") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("插件包名：${request.packageName}")
+                    Text(
+                        "请核对开发者来源。信任后，WaterWidget 才会连接这个插件并读取它提供的卡片数据。"
+                    )
+                    if (request.previouslyTrusted) {
+                        Text("此包名之前使用过不同签名。只有你确认这是可信的新版本时才继续。")
+                    }
+                    Text("SHA-256 签名指纹：")
+                    request.signerCertificateSha256.sorted().forEach {
+                        Text(it, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { state.onTrustConfirm(request) },
+                    enabled = !state.trusting
+                ) { Text(if (state.trusting) "正在保存…" else "信任并登记") }
+            },
+            dismissButton = {
+                TextButton(onClick = state.onTrustCancel, enabled = !state.trusting) {
+                    Text("取消")
+                }
+            }
+        )
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
@@ -183,11 +277,17 @@ internal fun PluginPage(state: DashboardPlugins) {
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant
                                 )
+                            } else if (!plugin.trusted) {
+                                Text(
+                                    "未信任 · 重新导入并确认签名",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.error
+                                )
                             }
                         }
                         Switch(
                             checked = plugin.enabled,
-                            enabled = plugin.installed && packageName !in state.saving,
+                            enabled = plugin.installed && plugin.trusted && packageName !in state.saving,
                             onCheckedChange = { state.onEnabledChange(packageName, it) },
                             modifier = Modifier.semantics { contentDescription = "启用插件 $packageName" }
                         )
@@ -195,6 +295,52 @@ internal fun PluginPage(state: DashboardPlugins) {
                 }
                 if (packageName in state.saveFailures) {
                     Text("无法保存启用状态", color = colors.error)
+                }
+                if (plugin.capabilities.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("插件能力与权限", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "这里只管理 WaterWidget 宿主接口的授权记录，不限制插件独立进程自身的 Android 权限。尚未开放的宿主接口不会因保存授权而自动可用。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant
+                        )
+                        for (capability in plugin.capabilities) {
+                            val key = "$packageName::${capability.id}"
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(capability.title, style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        "${capability.id} · 风险：${capability.risk}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                    Text(
+                                        capability.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                }
+                                if (capability.grantable) {
+                                    Switch(
+                                        checked = capability.granted,
+                                        enabled = plugin.installed && plugin.trusted && key !in state.savingCapabilities,
+                                        onCheckedChange = {
+                                            state.onCapabilityChange(packageName, capability.id, it)
+                                        }
+                                    )
+                                } else {
+                                    Text("禁止授权", color = colors.error, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
                 }
                 if (plugin.installed && plugin.enabled) {
                     when (val result = state.results[packageName]) {
@@ -251,7 +397,10 @@ private fun PluginContentCard(title: String, body: String, error: Boolean = fals
 }
 
 internal fun PluginFailure.description(): String = when (this) {
+    PluginFailure.PERMISSION_DENIED -> "插件未获文件授权或身份已变化"
+    PluginFailure.FILE_TOO_LARGE -> "所选文件超过 128 KiB 上限"
     PluginFailure.NOT_INSTALLED -> "插件已卸载"
+    PluginFailure.UNTRUSTED -> "插件签名未获信任，请重新导入并确认"
     PluginFailure.PROTOCOL_INCOMPATIBLE -> "插件协议版本不兼容"
     PluginFailure.TIMEOUT -> "插件响应超时"
     PluginFailure.RESPONSE_TOO_LARGE -> "插件响应超出大小限制"

@@ -55,9 +55,15 @@ Android 16 起，网页型 NFC 标签会由系统按网页链接处理。应用�
 
 ## 构建
 
-项目采用 Gradle Kotlin DSL、Gradle 9.5、AGP 8.11.1、JDK 21、Kotlin 2.4 和 Jetpack Compose。立体书架变体通过 add-to-app 接入 Flutter 3.47.7。构建使用 Android SDK 37，目标版本为 API 35。源码通过 Gradle `sourceSets` 直接使用仓库根目录的 `src/main` 和 `src/test`。
+项目采用 Gradle Kotlin DSL、Gradle 9.5、AGP 9.3.0、JDK 21、内置 Kotlin 2.4.0 和 Jetpack Compose。立体书架变体通过 add-to-app 接入 Flutter 3.47.7。当前 compileSdk 为 Android API 37，targetSdk 为 API 35；AGP 9.3.0 支持 API 37。宿主已迁移到 AGP 内置 Kotlin，并暂时保留旧 DSL 兼容模式以适配 Flutter 3.47.7。源码通过 Gradle `sourceSets` 直接使用仓库根目录的 `src/main` 和 `src/test`。插件宿主与独立插件 APK 共用仓库根目录 `plugin-api/src/main/aidl` 中的 AIDL 接口。
 
-### 配置参数
+### Android SDK 依赖
+
+宿主的 `compileSdk` 为 API 37。Android 17 的 SDK Manager 包名是 `platforms;android-37.0`（不是 `platforms;android-37`）；同时需要 Build Tools 36.0.0 和 NDK 28.2.13676358。独立 water/door 示例插件仍使用 API 36。
+
+Android Studio 中可在 SDK Manager 安装 Android 17 / Cinnamon Bun 平台、Build Tools 36.0.0 和对应 NDK。CI 会预先安装这些包，再执行 Gradle 构建。
+
+## 配置参数
 
 项目中的 API 地址、签名盐值等信息通过 `secrets.properties` 注入，**不会提交到版本控制**。构建前需手动创建：
 
@@ -83,13 +89,13 @@ cp secrets.properties.example secrets.properties
 
 ```bash
 # JVM 单元测试
-./gradlew testDebugUnitTest
+bash ./gradlew testDebugUnitTest
 
 # Debug APK
-./gradlew assembleDebug
+bash ./gradlew assembleDebug
 
 # 正式 Release（需设置签名环境变量）
-./gradlew assembleRelease
+bash ./gradlew assembleRelease
 
 ```
 
@@ -123,13 +129,13 @@ icacls "C:\path\to\jdk\bin\java.exe" | Select-String "Mandatory Label"
 
 | 项 | 约束 |
 |---|---|
-| AGP | **必须 8.x**（实测 8.11.1 可用）。AGP 9.x 下 Flutter Gradle 插件在配置阶段抛 `NullPointerException`，因为 `forceNdkDownload()` 仍在查找已被 AGP 9 移除的旧 `BaseExtension`。官方文档亦明示尚不支持 AGP 9。 |
-| `gradle.properties` | 退到 AGP 8 后**无需任何额外标志**。不要再加 `android.newDsl=false`（那是 AGP 9 的绕过手段）；**更不要**加 `android.builtInKotlin=false`，它会移除 AGP 9 的内置 Kotlin 扩展，导致本工程 `app/build.gradle.kts` 里的 `jvmToolchain(21)` 变成 `Unresolved reference`。 |
-| Build Tools | AGP 8 默认要 35.0.0。若本机只有更高版本，显式指定 `buildToolsVersion`，不要靠伪造 `source.properties` 冒充（AGP 会按 `Pkg.Revision` 校验并报"位置不一致"）。 |
+| AGP | 固定为 **9.3.0**，支持 API 37，最低 Gradle 为 9.5.0。宿主使用 AGP 内置 Kotlin，不再应用 `org.jetbrains.kotlin.android`。 |
+| `gradle.properties` | 设置 `android.builtInKotlin=true` 启用 AGP 内置 Kotlin；暂设 `android.newDsl=false`，让 Flutter 3.47.7 add-to-app 继续使用旧 DSL 兼容层。升级 Flutter 至支持新 DSL 的版本后，再单独验证并移除该兼容标志。 |
+| Build Tools | 固定为 **36.0.0**，与 AGP 9.3.0 的默认版本一致；CI 显式安装 API 36（插件样例）和 API 37（宿主）。 |
 
 APK 默认输出位置：
 
-GitHub PR 验证使用示例配置，运行 JVM 测试和 Lint，并构建 Debug APK 与 Android 测试 APK。标签发布还需配置上述五项 API Secrets，以及 `ANDROID_KEYSTORE_BASE64` 和三个签名密码 / 别名 Secrets。推送 `v*` 标签会触发发布流水线，已有同名 Release 时流水线不会替换其附件。
+GitHub PR 验证使用示例配置，运行 Flutter analyze/test、宿主 JVM 测试与 Lint、宿主 Debug/Flutter 书架版构建，并构建 water 与 door 插件 APK 和单元测试。标签发布还需配置上述五项 API Secrets，以及 `ANDROID_KEYSTORE_BASE64` 和三个签名密码 / 别名 Secrets。推送 `v*` 标签会触发发布流水线，已有同名 Release 时流水线不会替换其附件。
 
 APK 默认输出位置：
 

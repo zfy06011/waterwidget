@@ -10,6 +10,7 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
@@ -397,7 +398,7 @@ class BleDoorTransport(private val context: Context) {
                     android.util.Log.i(TAG, "写入分片 ${chunk.size}B (type=$writeType): ${hex(chunk)}")
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         g.writeCharacteristic(characteristic, chunk, writeType) ==
-                            BluetoothGatt.GATT_SUCCESS
+                            BluetoothStatusCodes.SUCCESS
                     } else {
                         @Suppress("DEPRECATION")
                         characteristic.writeType = writeType

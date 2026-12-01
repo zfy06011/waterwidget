@@ -512,7 +512,70 @@ class _BookPageState extends State<_BookPage> {
   final _scroll = ScrollController();
   final _bodyTitle = GlobalKey();
   bool _titleInToolbar = false;
+  final Set<String> _pendingCapabilities = {};
+  bool _selectingFile = false;
   CatalogController get model => widget.model;
+
+  Future<void> _selectFile(ShelfEntry book) async {
+    if (_selectingFile) return;
+    setState(() => _selectingFile = true);
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('将文件交给插件'),
+          content: Text(
+            '你选择的文件内容将交给「${book.title}」（${book.id}）。'
+            '插件收到内容后可能自行保存或使用它，请勿选择敏感文件。'
+            '每次只能选择一个不超过 128 KiB 的文件。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('选择文件'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      await _perform(context, () async {
+        final result = await model.selectPluginFile(book.id);
+        if (!mounted || result == null) return;
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('插件返回结果'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (result.isEmpty) const Text('插件未返回结果卡片'),
+                  for (final row in result) ...[
+                    Text(row.title),
+                    Text(row.description),
+                    const SizedBox(height: 8),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('关闭'),
+              ),
+            ],
+          ),
+        );
+      });
+    } finally {
+      if (mounted) setState(() => _selectingFile = false);
+    }
+  }
 
   void _syncTitle() {
     final box = _bodyTitle.currentContext?.findRenderObject();
@@ -606,6 +669,75 @@ class _BookPageState extends State<_BookPage> {
               ),
             ],
           ),
+          if (external && book.capabilities.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            const ArchiveSection(title: '插件能力与权限'),
+            const SizedBox(height: 12),
+            ContentPanel(
+              padding: EdgeInsets.zero,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.all(14),
+                    child: Text(
+                      '授权仅适用于 WaterWidget 提供的接口。文件导入需插件支持协议 v2，且每次都要手动选择文件。网络和通知接口暂未开放。此处不限制插件独立进程自身的 Android 权限。',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  for (final capability in book.capabilities)
+                    _ArchiveRow(
+                      title: capability.title,
+                      detail: '${capability.id} · 风险：${capability.risk} · ${capability.description}',
+                      trailing: capability.grantable
+                          ? Switch(
+                              value: capability.granted,
+                              onChanged: _pendingCapabilities.contains(capability.id)
+                                  ? null
+                                  : (value) async {
+                                      setState(() => _pendingCapabilities.add(capability.id));
+                                      await _perform(
+                                        context,
+                                        () => model.setCapabilityGranted(
+                                          book.id,
+                                          capability.id,
+                                          value,
+                                        ),
+                                      );
+                                      if (mounted) {
+                                        setState(() => _pendingCapabilities.remove(capability.id));
+                                      }
+                                    },
+                            )
+                          : const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 12),
+                              child: Text('禁止授权'),
+                            ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+          if (external &&
+              book.enabled &&
+              book.declaredProtocol == 2 &&
+              book.capabilities.any(
+                (capability) =>
+                    capability.id == 'host.storage.selected.read' &&
+                    capability.grantable &&
+                    capability.granted,
+              )) ...[
+            const SizedBox(height: 16),
+            ContentPanel(
+              padding: EdgeInsets.zero,
+              child: _ArchiveRow(
+                icon: CupertinoIcons.doc,
+                title: _selectingFile ? '正在处理文件…' : '选择文件交给插件',
+                detail: '一次一个文件 · 最大 128 KiB',
+                onTap: _selectingFile ? null : () => _selectFile(book),
+              ),
+            ),
+          ],
           const SizedBox(height: 26),
           ArchiveSection(title: external ? '插件卡片' : '服务目录'),
           const SizedBox(height: 12),
@@ -688,6 +820,75 @@ class _DirectoryState extends State<_Directory> {
   bool importing = false;
   String search = '';
   final pending = <String>{};
+
+  Future<void> _importPlugin(CatalogController model) async {
+    final result = await model.importFile();
+    if (!mounted || result == null) return;
+
+    if (result['status'] == 'accepted') {
+      final message = result['message'] as String? ?? '插件已登记';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      return;
+    }
+    if (result['status'] != 'needsTrust') return;
+
+    final packageName = result['packageName'] as String? ?? '';
+    final signers = List<String>.from(result['signers'] as List? ?? const []);
+    if (packageName.isEmpty || signers.isEmpty) {
+      throw StateError('插件身份资料不完整，无法建立信任记录');
+    }
+    final previouslyTrusted = result['previouslyTrusted'] == true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(previouslyTrusted ? '插件签名发生变化' : '确认信任插件'),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('插件包名：$packageName'),
+              const SizedBox(height: 8),
+              const Text(
+                '请确认 APK 来自你认识的开发者。信任后，WaterWidget 才会连接该插件并读取它提供的卡片数据。',
+              ),
+              if (previouslyTrusted) ...[
+                const SizedBox(height: 8),
+                const Text('此插件包名之前使用过不同签名。只有确认这是可信的新版本时才继续。'),
+              ],
+              const SizedBox(height: 8),
+              const Text('SHA-256 签名指纹：'),
+              for (final signer in signers)
+                SelectableText(
+                  signer,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('信任并登记'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) {
+      await model.cancelPluginTrust();
+      return;
+    }
+
+    final message = await model.confirmPluginTrust(packageName, signers);
+    if (mounted && message != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final model = widget.model;
@@ -719,13 +920,7 @@ class _DirectoryState extends State<_Directory> {
                     ? null
                     : () async {
                         setState(() => importing = true);
-                        await _perform(context, () async {
-                          final message = await model.importFile();
-                          if (context.mounted && message != null) {
-                            ScaffoldMessenger.of(context)
-                                .showSnackBar(SnackBar(content: Text(message)));
-                          }
-                        });
+                        await _perform(context, () => _importPlugin(model));
                         if (mounted) setState(() => importing = false);
                       },
               ),
@@ -746,7 +941,11 @@ class _DirectoryState extends State<_Directory> {
                   for (final b in rows)
                     _ArchiveRow(
                       title: b.title,
-                      detail: '${b.publisher} · ${b.status}',
+                      detail: [
+                        b.publisher,
+                        if (b.versionName != null) 'v${b.versionName}',
+                        b.status,
+                      ].join(' · '),
                       onTap: b.status == '待安装'
                           ? null
                           : () => Navigator.of(context).push(
@@ -755,7 +954,9 @@ class _DirectoryState extends State<_Directory> {
                                 (_) => _BookPage(model: model, id: b.id),
                               ),
                             ),
-                      trailing: b.id.startsWith('builtin.') || b.status == '待安装'
+                      trailing: b.id.startsWith('builtin.') ||
+                              b.status == '待安装' ||
+                              b.status == '未信任'
                           ? null
                           : Switch(
                               value: b.enabled,

@@ -26,6 +26,12 @@ android {
         }
     }
 
+    sourceSets {
+        getByName("main") {
+            aidl.srcDir("../../../plugin-api/src/main/aidl")
+        }
+    }
+
     buildFeatures {
         aidl = true
     }
