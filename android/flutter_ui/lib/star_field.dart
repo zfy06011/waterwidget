@@ -96,12 +96,7 @@ class _StarFieldAppState extends State<StarFieldApp>
   }
 
   ThemeData _theme(StarPalette palette) => ThemeData(
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: palette.life,
-      brightness: palette.light ? Brightness.light : Brightness.dark,
-      surface: palette.surface,
-      onSurface: palette.ink,
-    ),
+    colorScheme: palette.controls,
     scaffoldBackgroundColor: palette.background,
     dialogTheme: DialogThemeData(
       backgroundColor: palette.surface,
@@ -1453,8 +1448,8 @@ class _PluginStarPageState extends State<_PluginStarPage> {
             ? BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
-                    tint.withValues(alpha: .12),
-                    tint.withValues(alpha: .025),
+                    palette.selection.withValues(alpha: .72),
+                    palette.surface,
                   ],
                 ),
                 borderRadius: BorderRadius.circular(17),
@@ -1747,9 +1742,9 @@ class _OrbitButton extends StatelessWidget {
       minimumSize: const Size(0, 52),
       alignment: Alignment.centerLeft,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-      backgroundColor: primary ? tint.withValues(alpha: .13) : null,
+      backgroundColor: primary ? StarPalette.of(context).selection : null,
       foregroundColor: StarPalette.of(context).ink,
-      side: BorderSide(color: tint.withValues(alpha: primary ? .36 : .22)),
+      side: BorderSide(color: StarPalette.of(context).line),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       textStyle: const TextStyle(
         fontSize: 12,

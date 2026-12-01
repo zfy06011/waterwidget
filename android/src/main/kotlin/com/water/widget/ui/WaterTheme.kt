@@ -29,21 +29,21 @@ data class WaterSemanticColors(
 )
 
 private val LightSemanticColors = WaterSemanticColors(
-    waterStrong = Color(0xFF286B65),
+    waterStrong = Color(0xFF3E6F7E),
     danger = Color(0xFFA23930),
     onDanger = Color.White,
-    surfaceRaised = Color(0xFFEEF2EF),
-    outlineSoft = Color(0xFFD5DDD8),
-    scrim = Color(0x990A1D22)
+    surfaceRaised = Color(0xFFF0EFED),
+    outlineSoft = Color(0xFFD8D7D4),
+    scrim = Color(0x9920242A)
 )
 
 private val DarkSemanticColors = WaterSemanticColors(
-    waterStrong = Color(0xFF84CDCC),
+    waterStrong = Color(0xFF9AB9CD),
     danger = Color(0xFFFFB4AB),
     onDanger = Color(0xFF690005),
-    surfaceRaised = Color(0xFF21353B),
-    outlineSoft = Color(0xFF38525A),
-    scrim = Color(0xB300090C)
+    surfaceRaised = Color(0xFF222D3B),
+    outlineSoft = Color(0xFF3B4654),
+    scrim = Color(0xB3070B12)
 )
 
 private val LocalWaterSemanticColors = staticCompositionLocalOf { LightSemanticColors }
@@ -71,98 +71,72 @@ object WaterShapeTokens {
     )
 }
 
-private val LightColors = lightColorScheme(
-    primary = Color(0xFF181818),
+private val StarDay = lightColorScheme(
+    primary = Color(0xFF39424C),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE6E5DF),
-    onPrimaryContainer = Color(0xFF181818),
-    secondary = Color(0xFF53594F),
+    primaryContainer = Color(0xFFE6EBEF),
+    onPrimaryContainer = Color(0xFF2B3035),
+    secondary = Color(0xFF39424C),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFEAEAE4),
-    onSecondaryContainer = Color(0xFF242722),
-    tertiary = Color(0xFF635A49),
+    secondaryContainer = Color(0xFFE6EBEF),
+    onSecondaryContainer = Color(0xFF2B3035),
+    tertiary = Color(0xFF795E39),
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFEEE9DE),
-    onTertiaryContainer = Color(0xFF2A261E),
+    tertiaryContainer = Color(0xFFF1E9DB),
+    onTertiaryContainer = Color(0xFF523F25),
     error = LightSemanticColors.danger,
     onError = LightSemanticColors.onDanger,
     errorContainer = Color(0xFFFFDAD6),
     onErrorContainer = Color(0xFF410002),
-    background = Color(0xFFF4F3EF),
-    onBackground = Color(0xFF181818),
-    surface = Color(0xFFFDFCFA),
-    surfaceContainerLowest = Color(0xFFFDFCFA),
-    surfaceContainerLow = Color(0xFFF8F7F3),
-    surfaceContainer = Color(0xFFF4F3EF),
+    background = Color(0xFFF7F6F3),
+    onBackground = Color(0xFF2B3035),
+    surface = Color(0xFFFFFEFD),
+    surfaceContainerLowest = Color(0xFFFFFEFD),
+    surfaceContainerLow = Color(0xFFFAF9F7),
+    surfaceContainer = Color(0xFFF5F3F0),
     surfaceContainerHigh = LightSemanticColors.surfaceRaised,
-    surfaceContainerHighest = Color(0xFFECEBE5),
+    surfaceContainerHighest = Color(0xFFEAE9E6),
     surfaceTint = Color.Transparent,
-    onSurface = Color(0xFF181818),
-    surfaceVariant = Color(0xFFECECE6),
-    onSurfaceVariant = Color(0xFF646B62),
-    outline = Color(0xFF84877F),
+    onSurface = Color(0xFF2B3035),
+    surfaceVariant = Color(0xFFF0EFED),
+    onSurfaceVariant = Color(0xFF656B71),
+    outline = Color(0xFF7A818A),
     outlineVariant = LightSemanticColors.outlineSoft,
     scrim = LightSemanticColors.scrim
 )
 
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFFF2F2F2),
-    onPrimary = Color(0xFF181818),
-    primaryContainer = Color(0xFF3A3A3A),
-    onPrimaryContainer = Color(0xFFE6E5DF),
-    secondary = Color(0xFFD0D1C8),
-    onSecondary = Color(0xFF343434),
-    secondaryContainer = Color(0xFF3A3A38),
-    onSecondaryContainer = Color(0xFFEAEAE4),
-    tertiary = Color(0xFFCDC5B7),
-    onTertiary = Color(0xFF482900),
-    tertiaryContainer = Color(0xFF423D34),
-    onTertiaryContainer = Color(0xFFEEE9DE),
+private val StarNight = darkColorScheme(
+    primary = Color(0xFFC1CAD6),
+    onPrimary = Color(0xFF1C2734),
+    primaryContainer = Color(0xFF304050),
+    onPrimaryContainer = Color(0xFFEDF0F5),
+    secondary = Color(0xFFC1CAD6),
+    onSecondary = Color(0xFF1C2734),
+    secondaryContainer = Color(0xFF304050),
+    onSecondaryContainer = Color(0xFFEDF0F5),
+    tertiary = Color(0xFFDEC092),
+    onTertiary = Color(0xFF35280F),
+    tertiaryContainer = Color(0xFF433624),
+    onTertiaryContainer = Color(0xFFF2DEBD),
     error = DarkSemanticColors.danger,
     onError = DarkSemanticColors.onDanger,
     errorContainer = Color(0xFF93000A),
     onErrorContainer = Color(0xFFFFDAD6),
-    background = Color(0xFF191919),
-    onBackground = Color(0xFFF2F2F2),
-    surface = Color(0xFF242424),
-    surfaceContainerLowest = Color(0xFF191919),
-    surfaceContainerLow = Color(0xFF242424),
-    surfaceContainer = Color(0xFF2D2D2D),
+    background = Color(0xFF10151D),
+    onBackground = Color(0xFFEDF0F5),
+    surface = Color(0xFF171E28),
+    surfaceContainerLowest = Color(0xFF10151D),
+    surfaceContainerLow = Color(0xFF171E28),
+    surfaceContainer = Color(0xFF1C2633),
     surfaceContainerHigh = DarkSemanticColors.surfaceRaised,
-    surfaceContainerHighest = Color(0xFF3A3A3A),
+    surfaceContainerHighest = Color(0xFF293747),
     surfaceTint = Color.Transparent,
-    onSurface = Color(0xFFF2F2F2),
-    surfaceVariant = Color(0xFF2D2D2D),
-    onSurfaceVariant = Color(0xFFB7B7B7),
-    outline = Color(0xFF82827C),
+    onSurface = Color(0xFFEDF0F5),
+    surfaceVariant = Color(0xFF222D3B),
+    onSurfaceVariant = Color(0xFFA8B2BF),
+    outline = Color(0xFF8391A1),
     outlineVariant = DarkSemanticColors.outlineSoft,
     scrim = DarkSemanticColors.scrim
-)
-
-private val StarDay = LightColors.copy(
-    surfaceContainerLowest = Color(0xFFFFFEFD), surfaceContainerLow = Color(0xFFF8F9F6),
-    surfaceContainer = Color(0xFFF2F5F1), surfaceContainerHighest = Color(0xFFE7EFEB),
-    tertiary = Color(0xFF795E39), onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFF1E9DB), onTertiaryContainer = Color(0xFF523F25),
-    background = Color(0xFFF7F6F3), surface = Color(0xFFFFFEFD),
-    onBackground = Color(0xFF2B3035), onSurface = Color(0xFF2B3035),
-    onSurfaceVariant = Color(0xFF565E63), surfaceVariant = Color(0xFFEEF2EF),
-    primary = Color(0xFF286B65), onPrimary = Color.White,
-    secondaryContainer = Color(0xFFDDEDE8), onSecondaryContainer = Color(0xFF22443F),
-    outline = Color(0xFF6C827E), outlineVariant = Color(0xFFD5DDD8)
-)
-
-private val StarNight = DarkColors.copy(
-    surfaceContainerLowest = Color(0xFF0A1015), surfaceContainerLow = Color(0xFF111C23),
-    surfaceContainer = Color(0xFF182831), surfaceContainerHighest = Color(0xFF2B434A),
-    tertiary = Color(0xFFDEC092), onTertiary = Color(0xFF35280F),
-    tertiaryContainer = Color(0xFF433624), onTertiaryContainer = Color(0xFFF2DEBD),
-    background = Color(0xFF0A1015), surface = Color(0xFF111C23),
-    onBackground = Color(0xFFEDF1ED), onSurface = Color(0xFFEDF1ED),
-    onSurfaceVariant = Color(0xFF9BAEB5), surfaceVariant = Color(0xFF1D2E35),
-    primary = Color(0xFF84CDCC), onPrimary = Color(0xFF102C2D),
-    secondaryContainer = Color(0xFF244147), onSecondaryContainer = Color(0xFFDAF0EC),
-    outline = Color(0xFF829C9E), outlineVariant = Color(0xFF38525A)
 )
 
 internal fun starColors(dark: Boolean) = if (dark) StarNight else StarDay

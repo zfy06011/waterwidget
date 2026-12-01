@@ -29,19 +29,19 @@ class StarPalette {
     muted: Color(0xff656b71),
     surface: Color(0xfffffefd),
     line: Color(0x3068635c),
-    life: Color(0xff4e8f8a),
+    life: Color(0xff3e6f7e),
     door: Color(0xffb68b64),
     neutral: Color(0xff737d85),
     light: true,
   );
   static const night = StarPalette(
-    background: Color(0xff0a1015),
-    top: Color(0xff142129),
-    ink: Color(0xffedf1ed),
-    muted: Color(0xff9baeb5),
-    surface: Color(0xff111c23),
-    line: Color(0x42a4bbc4),
-    life: Color(0xff84cdcc),
+    background: Color(0xff10151d),
+    top: Color(0xff19212c),
+    ink: Color(0xffedf0f5),
+    muted: Color(0xffa8b2bf),
+    surface: Color(0xff171e28),
+    line: Color(0x42b2bdcb),
+    life: Color(0xff9ab9cd),
     door: Color(0xffdeae82),
     neutral: Color(0xffbcd1da),
     light: false,
@@ -51,6 +51,32 @@ class StarPalette {
 
   final Color background, top, ink, muted, surface, line, life, door, neutral;
   final bool light;
+
+  Color get control =>
+      light ? const Color(0xff39424c) : const Color(0xffc1cad6);
+  Color get onControl => light ? Colors.white : const Color(0xff1c2734);
+  Color get selection =>
+      light ? const Color(0xffe6ebef) : const Color(0xff304050);
+
+  // Shared controls use neutral colors. Plugin accents are assigned explicitly.
+  ColorScheme get controls => ColorScheme.fromSeed(
+    seedColor: const Color(0xff586370),
+    brightness: light ? Brightness.light : Brightness.dark,
+    primary: control,
+    onPrimary: onControl,
+    primaryContainer: selection,
+    onPrimaryContainer: ink,
+    secondary: control,
+    onSecondary: onControl,
+    secondaryContainer: selection,
+    onSecondaryContainer: ink,
+    surface: surface,
+    onSurface: ink,
+    onSurfaceVariant: muted,
+    outline: light ? const Color(0xff7a818a) : const Color(0xff8391a1),
+    outlineVariant: light ? const Color(0xffd8d7d4) : const Color(0xff3b4654),
+    surfaceTint: Colors.transparent,
+  );
 
   Color tint(String id) => switch (id) {
     'builtin.water' => life,

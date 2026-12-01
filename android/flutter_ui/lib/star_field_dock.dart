@@ -212,20 +212,13 @@ class _DockIndicator extends StatelessWidget {
       key: const ValueKey('dock-indicator'),
       decoration: BoxDecoration(
         borderRadius: corners,
-        border: Border.all(
-          color: palette.light
-              ? const Color(0x30242a2e)
-              : palette.life.withValues(alpha: .18),
-        ),
+        border: Border.all(color: palette.line),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: palette.light
               ? const [Color(0xff4c555b), Color(0xff343a40)]
-              : [
-                  palette.life.withValues(alpha: .15),
-                  palette.door.withValues(alpha: .12),
-                ],
+              : const [Color(0xff303c4b), Color(0xff222c38)],
         ),
       ),
       child: ClipRRect(
@@ -247,7 +240,7 @@ class _DockRing extends CustomPainter {
     final orbit = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = .85
-      ..color = (palette.light ? Colors.white : palette.life).withValues(
+      ..color = (palette.light ? Colors.white : palette.neutral).withValues(
         alpha: palette.light ? .24 : .35,
       );
     canvas.save();
@@ -263,7 +256,7 @@ class _DockRing extends CustomPainter {
     );
     canvas.restore();
     final star = Offset(size.width - 18 - 8 * sweep, 9 + 3 * sweep);
-    final gold = palette.light ? const Color(0xffd6b393) : palette.life;
+    const gold = Color(0xffd6b393);
     canvas.drawCircle(
       star,
       4.6,
