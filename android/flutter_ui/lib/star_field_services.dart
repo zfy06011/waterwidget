@@ -139,8 +139,11 @@ class _ServicePage extends StatelessWidget {
         ),
       if (_text(state['stopMessage']).isNotEmpty)
         Text(_text(state['stopMessage'])),
-      if (_text(state['todayWater']).isNotEmpty)
-        section(context, '今日用水', [_Row(title: _text(state['todayWater']))]),
+      section(context, '用水概览', [
+        if (_text(state['todayWater']).isNotEmpty)
+          _Row(title: '今日用水', subtitle: _text(state['todayWater'])),
+        _Row(title: '水量估算设置', icon: Icons.tune, onTap: action('waterEstimate')),
+      ]),
     ];
   }
 
@@ -250,6 +253,13 @@ class _ServicePage extends StatelessWidget {
           TextButton(onPressed: action('records'), child: const Text('查看积分记录')),
         ],
       ),
+      section(context, '任务设置', [
+        _Row(
+          title: '自动积分任务设置',
+          icon: Icons.schedule,
+          onTap: action('autoTasks'),
+        ),
+      ]),
       section(context, '最近任务记录', [
         if (logs.isEmpty) const _Row(title: '暂无任务记录'),
         for (final log in logs) _Row(title: log),

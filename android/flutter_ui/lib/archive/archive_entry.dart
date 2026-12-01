@@ -12,6 +12,7 @@ class ShelfEntry {
     this.versionName,
     this.category,
     this.declaredProtocol,
+    this.hasLogin = false,
     this.capabilities = const [],
   });
 
@@ -25,6 +26,7 @@ class ShelfEntry {
   final String? versionName;
   final String? category;
   final int? declaredProtocol;
+  final bool hasLogin;
   final List<ArchiveCapability> capabilities;
 
   factory ShelfEntry.fromMap(Map<Object?, Object?> data) => ShelfEntry(
@@ -37,6 +39,7 @@ class ShelfEntry {
     versionName: data['versionName'] as String?,
     category: data['category'] as String?,
     declaredProtocol: data['declaredProtocol'] as int?,
+    hasLogin: data['hasLogin'] == true,
     capabilities: [
       for (final item in data['capabilities'] as List? ?? const [])
         ArchiveCapability.fromMap(item as Map<Object?, Object?>),

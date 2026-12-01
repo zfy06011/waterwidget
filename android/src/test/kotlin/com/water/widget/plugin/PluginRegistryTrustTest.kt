@@ -35,6 +35,19 @@ class PluginRegistryTrustTest {
     }
 
     @Test
+    fun loginRequiresAnActiveInstalledPluginWithItsOwnDeclaredActivity() {
+        val descriptor = PluginDescriptor(packageName, "Sample", null, 1, null, 1, signer,
+            emptyList(), loginActivity = "$packageName.AccountActivity")
+        val plugin = RegisteredPlugin(packageName, enabled = true, trusted = true, descriptor = descriptor)
+        assertEquals(descriptor.loginActivity, plugin.loginActivity)
+        assertEquals(null, plugin.copy(installed = false).loginActivity)
+        assertEquals(null, plugin.copy(enabled = false).loginActivity)
+        assertEquals(null, plugin.copy(trusted = false).loginActivity)
+        assertEquals(null, plugin.copy(descriptor = descriptor.copy(id = "another.package")).loginActivity)
+        assertEquals(null, plugin.copy(descriptor = descriptor.copy(loginActivity = null)).loginActivity)
+    }
+
+    @Test
     fun trustedInstalledPluginCanBeEnabled() = runBlocking {
         val preferences = FakePreferences()
         val registry = registry(preferences, trusted = true)

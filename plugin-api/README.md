@@ -18,6 +18,10 @@ The host app and the sample plugin projects add this directory to their Android 
 
 Activation requires a trusted installed package with exactly one exported plugin service. The host verifies the selected component, installed package name, signing certificate and verified single-signer rotation lineage before and after binding. The UI requires an explicit trust decision for a new or changed signer. AIDL compatibility is not a trust decision: matching the interface descriptor alone never authorizes a plugin.
 
+## Optional plugin sign-in
+
+An enabled, trusted plugin can expose its own account Activity with the action `com.water.widget.plugin.action.LOGIN` and the `android.intent.category.DEFAULT` category. The host resolves a single exported, enabled Activity in that package with no caller permission requirement. It starts the component explicitly and re-reads the plugin's cards when the user returns. The plugin owns its credentials and session. This feature works with both AIDL versions. See the [manifest example](../docs/PLUGIN_DEVELOPMENT.md).
+
 ## Optional host capability declarations
 
 A plugin may declare host-mediated capability requests in application metadata:

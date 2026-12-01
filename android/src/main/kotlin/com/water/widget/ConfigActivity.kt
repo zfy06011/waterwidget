@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Toast
 import android.widget.FrameLayout
 import androidx.fragment.app.FragmentActivity
@@ -21,6 +22,10 @@ import io.flutter.embedding.android.FlutterEngineConfigurator
 import io.flutter.embedding.android.FlutterFragment
 import io.flutter.embedding.engine.FlutterEngine
 import androidx.activity.compose.setContent
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.runtime.remember
+import com.water.widget.ui.AutoTaskSettings
+import com.water.widget.ui.WaterUsageSettingsDialog
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
@@ -80,6 +85,7 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
     private var destroyed = false
     private var starBridge: StarFieldBridge? = null
     private var starRecovery = false
+    private var starSetting: String? = null
     private var recentBills = emptyList<Map<String, String>>()
     private var recentBillsMessage: String? = null
     private var recentBillOwner: String? = null
@@ -101,6 +107,12 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
         }
     }
 
+    private val pluginAccount = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        starBridge?.onPluginLoginReturned()
+    }
+
+    internal fun openPluginLogin(intent: Intent) = pluginAccount.launch(intent)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         bleRequestInFlight = savedInstanceState?.getBoolean(KEY_BLE_REQUEST_IN_FLIGHT) == true
@@ -117,6 +129,7 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
                 supportFragmentManager.beginTransaction()
                     .add(R.id.star_field_container, fragment, "star-field").commit()
             }
+            savedInstanceState?.getString("star.setting")?.let(::showStarSetting)
             lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
                     launch { viewModel.uiState.collect { starBridge?.updateSnapshot() } }
@@ -184,6 +197,7 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(KEY_BLE_REQUEST_IN_FLIGHT, bleRequestInFlight)
+        outState.putString("star.setting", starSetting)
         super.onSaveInstanceState(outState)
     }
 
@@ -320,6 +334,31 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
         )
     }
 
+    private fun showStarSetting(setting: String) {
+        if (starSetting != null) return
+        val content = findViewById<FrameLayout>(android.R.id.content)
+        val overlay = ComposeView(this).apply { id = R.id.star_settings_dialog }
+        starSetting = setting
+        val close = {
+            starSetting = null
+            content.removeView(overlay)
+        }
+        content.addView(overlay, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        overlay.setContent {
+            WaterTheme(mode = ThemeSettings.mode(this)) {
+                if (setting == "autoTasks") {
+                    AutoTaskSettings(onDismiss = close)
+                } else {
+                    val estimate = remember { WaterUsageSettings.read(this) }
+                    WaterUsageSettingsDialog(estimate, onSave = {
+                        WaterUsageSettings.save(this, it)
+                        close()
+                    }, onDismiss = close)
+                }
+            }
+        }
+    }
+
     internal fun starAction(action: String?, id: String?) {
         when (action) {
             "refresh" -> refreshHome()
@@ -336,6 +375,7 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
             "stopWater" -> WaterControlState.state.value?.let { viewModel.stopDevice(it.deviceId) }
             "wallet" -> startActivity(Intent(this, WalletActivity::class.java))
             "records" -> startActivity(Intent(this, ScoreActivity::class.java))
+            "waterEstimate", "autoTasks" -> showStarSetting(action)
             "tasks" -> runWithNotificationPermission(::runTasksInHome)
             "doorBinding" -> startActivity(com.water.widget.campus.OfficialLoginActivity.intent(this))
             "doorPermission" -> requestDoorPermissions()

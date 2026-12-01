@@ -14,6 +14,7 @@ import com.water.widget.WalletActivity
 import com.water.widget.WaterControlState
 import com.water.widget.builtin.builtinPlugins
 import com.water.widget.builtin.migrateBuiltinFavorites
+import com.water.widget.plugin.PluginDescriptor
 import com.water.widget.plugin.PluginImportResult
 import com.water.widget.plugin.PluginRegistry
 import com.water.widget.plugin.PluginResult
@@ -48,6 +49,7 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
     private var importingApk = false
     private var fileReply: Pair<SelectedFileTarget, MethodChannel.Result>? = null
     private var choosingFile = false
+    private var pluginLogin: CompletableDeferred<Unit>? = null
 
     init {
         channel = MethodChannel(engine.dartExecutor.binaryMessenger, "waterwidget/archive").also {
@@ -72,6 +74,24 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
                     }
                     is PluginResult.Failure -> error(cards.reason.description())
                 }
+            }
+            "pluginLogin" -> async(result) {
+                val id = requireNotNull(call.argument<String>("id"))
+                check(pluginLogin == null) { "已有插件登录页打开" }
+                val returned = CompletableDeferred<Unit>()
+                pluginLogin = returned
+                try {
+                    val target = registry.installedPlugins().find { it.packageName == id }?.loginActivity
+                        ?: error("此插件未启用或未提供登录页")
+                    activity.openPluginLogin(
+                        Intent(PluginDescriptor.LOGIN_ACTION).setClassName(id, target)
+                            .addCategory(Intent.CATEGORY_DEFAULT)
+                    )
+                    returned.await()
+                } finally {
+                    pluginLogin = null
+                }
+                null
             }
             "starAction" -> async(result) {
                 activity.starAction(call.argument<String>("action"), call.argument<String>("id"))
@@ -128,6 +148,7 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
                         "versionCode" to descriptor?.versionCode,
                         "category" to descriptor?.category,
                         "declaredProtocol" to descriptor?.declaredProtocol,
+                        "hasLogin" to (plugin.loginActivity != null),
                         "capabilities" to plugin.capabilities.map { capability ->
                             mapOf(
                                 "id" to capability.id,
@@ -386,6 +407,8 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
     fun recoverWater() {
         channel?.invokeMethod("starRecovery", null)
     }
+
+    fun onPluginLoginReturned() { pluginLogin?.complete(Unit) }
 
     fun close() {
         channel?.setMethodCallHandler(null)

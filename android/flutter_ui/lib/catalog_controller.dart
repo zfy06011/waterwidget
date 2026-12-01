@@ -37,7 +37,7 @@ class CatalogController extends ChangeNotifier {
   Set<String> migratedCards = {};
   final starCards = <String, List<ArchiveFeature>>{};
   final starCardErrors = <String, String>{};
-  final _loadingStars = <String>{};
+  final _loadingStars = <String, Object>{};
   bool _starPreferencesLoaded = false;
 
   List<ShelfEntry> get books => [
@@ -60,6 +60,7 @@ class CatalogController extends ChangeNotifier {
     } else if (call.method == 'cards') {
       final data = call.arguments as Map;
       if (watched == null || data['id'] != watched) return;
+      if (starMode && book(watched!)?.enabled != true) return;
       cardError = data['error'] as String?;
       externalCards = [
         for (final item in data['features'] as List? ?? const [])
@@ -155,6 +156,7 @@ class CatalogController extends ChangeNotifier {
             .where((entry) => entry.enabled)
             .map((entry) => entry.id)
             .toSet();
+        _loadingStars.removeWhere((id, _) => !enabled.contains(id));
         starCards.removeWhere((id, _) => !enabled.contains(id));
         starCardErrors.removeWhere((id, _) => !enabled.contains(id));
       }
@@ -333,27 +335,48 @@ class CatalogController extends ChangeNotifier {
   }
 
   Future<void> ensureStarCards(String id, {bool retry = false}) async {
-    if (!retry && (starCards.containsKey(id) || starCardErrors.containsKey(id))) {
+    if (!retry &&
+        (starCards.containsKey(id) || starCardErrors.containsKey(id))) {
       return;
     }
-    if (!_loadingStars.add(id)) return;
+    if (_loadingStars.containsKey(id)) return;
+    final request = Object();
+    _loadingStars[id] = request;
+    bool current() =>
+        _alive && _loadingStars[id] == request && book(id)?.enabled == true;
     try {
       final rows = await channel.invokeListMethod<Object?>('starCards', {
         'id': id,
       });
-      if (_alive && book(id)?.enabled == true) {
+      if (current()) {
         await _storeStarCards(id, [
           for (final row in rows ?? [])
             ArchiveFeature.fromMap(row as Map<Object?, Object?>),
         ]);
       }
     } on PlatformException catch (error) {
-      if (_alive && book(id)?.enabled == true) {
+      if (current()) {
         starCardErrors[id] = error.message ?? '无法连接插件';
       }
     } finally {
-      _loadingStars.remove(id);
+      if (_loadingStars[id] == request) _loadingStars.remove(id);
       if (_alive) notifyListeners();
+    }
+  }
+
+  Future<void> openPluginLogin(String id) async {
+    await channel.invokeMethod<void>('pluginLogin', {'id': id});
+    if (!_alive || book(id)?.enabled != true) return;
+    // A lookup still running under the old account must not restore its cards.
+    _loadingStars.remove(id);
+    starCards.remove(id);
+    starCardErrors.remove(id);
+    notifyListeners();
+    // Renew the subscription so returning from either Done or Back reads current cards.
+    if (watched == id) {
+      await watch(id);
+    } else {
+      await ensureStarCards(id, retry: true);
     }
   }
 

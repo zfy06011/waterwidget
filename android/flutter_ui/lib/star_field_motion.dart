@@ -752,6 +752,17 @@ class _PlanetPainter extends CustomPainter {
         1.35,
       );
     }
+    final ringRadius = size.width * .38;
+    arc(
+      ringRadius,
+      ringRadius * (.58 + .33 * m),
+      (-26 + 57 * m) * math.pi / 180,
+      0,
+      _tau,
+      .06 + .12 * s + .07 * m,
+      tint,
+      .85,
+    );
     if (s > .005) {
       for (var j = 0; j < 3; j++) {
         canvas.save();
@@ -767,10 +778,27 @@ class _PlanetPainter extends CustomPainter {
           (.30 + j * .09) * s * (1 - .45 * m),
           j == 1 ? neutral : tint,
         );
+        canvas.rotate(-.28 + .28 * m);
+        final orbitAngle = time * .32 + j * _tau / 3;
+        dot(
+          Offset(math.cos(orbitAngle) * rx, math.sin(orbitAngle) * ry),
+          1.35,
+          .88 * s * (1 - .45 * m),
+          neutral,
+        );
         canvas.restore();
+      }
+      for (double y = -r * .72; y < r * .85; y += 7) {
+        line(
+          Offset(0, y),
+          Offset(0, math.min(y + 2, r * .85)),
+          .28 * s * (1 - .45 * m),
+          tint,
+        );
       }
     }
     if (isWater || isDoor) {
+      canvas.rotate((-7 + 17 * m) * math.pi / 180);
       _drawInscription(
         canvas,
         size,
@@ -790,97 +818,30 @@ class _PlanetPainter extends CustomPainter {
       spread != oldDelegate.spread;
 }
 
-class StarOrbitPainter extends CustomPainter {
-  StarOrbitPainter({
-    required this.scene,
-    required this.color,
-    required this.detail,
-    required this.still,
-    this.rows = 2,
-  }) : super(repaint: still ? null : scene);
-  final StarScene scene;
-  final Color color;
-  final bool detail, still;
-  final int rows;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..strokeWidth = .75
-      ..style = PaintingStyle.stroke;
-    final start = Offset(detail ? 19 : size.width / 2, detail ? 14 : 5);
-    final targets = detail
-        ? [
-            for (var i = 0; i < rows; i++)
-              Offset(25, (i + .52) * size.height / math.max(1, rows)),
-          ]
-        : [
-            if (rows > 0) Offset(size.width * .23, size.height * .64),
-            if (rows > 1) Offset(size.width * .77, size.height * .64),
-            Offset(size.width * .5, size.height - 9),
-          ];
-    for (var i = 0; i < targets.length; i++) {
-      final end = targets[i];
-      final path = Path()
-        ..moveTo(start.dx, start.dy)
-        ..cubicTo(
-          start.dx,
-          _lerp(start.dy, end.dy, .62),
-          end.dx,
-          end.dy - 12,
-          end.dx,
-          end.dy,
-        );
-      canvas.drawPath(path, paint..color = color.withValues(alpha: .22));
-      canvas.drawCircle(end, 3, paint..color = color.withValues(alpha: .5));
-      final cycle = (scene.time / .78 + i * .18) % 6.8;
-      if (!still && cycle < 2.9) {
-        final metric = path.computeMetrics().first;
-        final p = metric
-            .getTangentForOffset(metric.length * cycle / 2.9)
-            ?.position;
-        if (p != null) {
-          canvas.drawCircle(
-            p,
-            2.1,
-            paint
-              ..style = PaintingStyle.fill
-              ..color = color.withValues(
-                alpha: .65 * math.sin(math.pi * cycle / 2.9),
-              ),
-          );
-          paint.style = PaintingStyle.stroke;
-        }
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(StarOrbitPainter oldDelegate) =>
-      color != oldDelegate.color ||
-      detail != oldDelegate.detail ||
-      still != oldDelegate.still ||
-      rows != oldDelegate.rows;
-}
-
 class DockOrbitPainter extends CustomPainter {
-  DockOrbitPainter(this.animation, this.direction, this.color)
-    : super(repaint: animation);
+  DockOrbitPainter(
+    this.animation,
+    this.origin,
+    this.target,
+    this.gap,
+    this.color,
+  ) : super(repaint: animation);
   final Animation<double> animation;
-  final int direction;
+  final double origin, gap;
+  final int target;
   final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
     final t = animation.value;
     if (t <= 0 || t >= 1) return;
-    final first = Offset(size.width * .25, size.height * .68);
-    final last = Offset(size.width * .75, size.height * .68);
-    final from = direction > 0 ? first : last,
-        to = direction > 0 ? last : first;
+    final first = (size.width - gap) / 4;
+    Offset center(double tab) =>
+        Offset(first + (size.width - 2 * first) * tab, size.height / 2);
+    final from = center(origin), to = center(target.toDouble());
     final control = Offset(
-      size.width / 2,
-      from.dy - (size.width * .0375).clamp(22, 34),
+      (from.dx + to.dx) / 2,
+      from.dy - ((from.dx - to.dx).abs() * .12).clamp(22, 34),
     );
     Offset curve(double u) =>
         from * ((1 - u) * (1 - u)) + control * (2 * (1 - u) * u) + to * (u * u);
@@ -891,7 +852,7 @@ class DockOrbitPainter extends CustomPainter {
       ..moveTo(from.dx, from.dy)
       ..quadraticBezierTo(control.dx, control.dy, to.dx, to.dy);
     canvas.drawPath(guide, paint);
-    final p = 1 - math.pow(1 - t, 3).toDouble();
+    final p = Curves.easeOutCubic.transform(t);
     final tail = math.max(0.0, p - .22);
     for (var i = 0; i < 18; i++) {
       final u = i / 18;
@@ -902,6 +863,16 @@ class DockOrbitPainter extends CustomPainter {
           ..style = PaintingStyle.fill
           ..color = color.withValues(
             alpha: u * math.sin(math.pi * math.min(1, t * 1.15)) * .48,
+          ),
+      );
+    }
+    for (var i = 1; i <= 3; i++) {
+      canvas.drawCircle(
+        curve(math.max(0, p - i * .045)),
+        1.8 - i * .25,
+        paint
+          ..color = color.withValues(
+            alpha: (1 - i * .2) * math.sin(math.pi * t) * .55,
           ),
       );
     }
@@ -938,7 +909,9 @@ class DockOrbitPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(DockOrbitPainter oldDelegate) =>
-      direction != oldDelegate.direction ||
+      origin != oldDelegate.origin ||
+      target != oldDelegate.target ||
+      gap != oldDelegate.gap ||
       animation != oldDelegate.animation ||
       color != oldDelegate.color;
 }

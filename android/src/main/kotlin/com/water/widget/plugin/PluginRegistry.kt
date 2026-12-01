@@ -23,7 +23,10 @@ data class RegisteredPlugin(
     val trusted: Boolean = false,
     val descriptor: PluginDescriptor? = null,
     val capabilities: List<PluginCapabilityState> = emptyList()
-)
+) {
+    internal val loginActivity: String?
+        get() = descriptor?.takeIf { installed && enabled && trusted && it.id == packageName }?.loginActivity
+}
 
 data class PluginCardUpdate(val packageName: String, val result: PluginResult)
 

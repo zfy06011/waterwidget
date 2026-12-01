@@ -1,6 +1,7 @@
 package com.water.widget.plugin
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 
 /**
@@ -19,9 +20,11 @@ data class PluginDescriptor(
     val installTime: Long = 0,
     val updateTime: Long = 0,
     internal val currentSigners: Set<String> = emptySet(),
-    internal val signingHistory: Set<String> = emptySet()
+    internal val signingHistory: Set<String> = emptySet(),
+    val loginActivity: String? = null
 ) {
     companion object {
+        internal const val LOGIN_ACTION = "com.water.widget.plugin.action.LOGIN"
         internal const val CATEGORY_KEY = "com.water.widget.plugin.CATEGORY"
         internal const val PROTOCOL_KEY = "com.water.widget.plugin.PROTOCOL_VERSION"
         private val categories = setOf("campus", "productivity", "tools", "media", "other")
@@ -59,6 +62,12 @@ data class PluginDescriptor(
                     requestedCapabilities = PluginCapabilities.parse(
                         metadata?.getString(PluginCapabilities.METADATA_KEY)
                     ),
+                    loginActivity = manager.queryIntentActivities(
+                        Intent(LOGIN_ACTION).setPackage(packageName).addCategory(Intent.CATEGORY_DEFAULT),
+                        PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
+                    ).mapNotNull { it.activityInfo }.filter {
+                        it.packageName == packageName && it.exported && it.enabled && it.permission.isNullOrEmpty()
+                    }.map { it.name }.distinct().singleOrNull(),
                     installTime = info.firstInstallTime,
                     updateTime = info.lastUpdateTime,
                     currentSigners = currentSigners,

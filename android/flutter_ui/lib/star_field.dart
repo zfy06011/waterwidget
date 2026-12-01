@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -12,6 +13,8 @@ import 'catalog_controller.dart';
 import 'star_field_motion.dart';
 
 part 'star_field_services.dart';
+part 'star_field_trace.dart';
+part 'star_field_dock.dart';
 
 const _serif = 'Source Han Serif';
 const _mono = 'Archive Mono';
@@ -141,7 +144,20 @@ class _StarShellState extends State<_StarShell>
   final _scheduledCards = <String>{};
   final _scrollClock = Stopwatch()..start();
   late final _scene = StarScene(this);
-  late final _dockOrbit = AnimationController(vsync: this);
+  late final _dockOrbit = AnimationController(vsync: this, value: 1);
+  late final _dockSlide = AnimationController(
+    vsync: this,
+    value: 1,
+    duration: const Duration(milliseconds: 510),
+  );
+  double _ferryFrom = 0, _slideFrom = 0;
+  int _dockTarget = 0, _slideTarget = 0;
+  double get _markerPosition =>
+      _slideFrom + (_slideTarget - _slideFrom) * _dockTravel(_dockSlide.value);
+  double get _ferryPosition =>
+      _ferryFrom +
+      (_dockTarget - _ferryFrom) *
+          Curves.easeOutCubic.transform(_dockOrbit.value);
   late final _dockPage = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 270),
@@ -196,10 +212,12 @@ class _StarShellState extends State<_StarShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
     if (!_foreground) {
+      final pending = _dockSwitch?.isActive == true;
       _dockSwitch?.cancel();
       _dockSwitch = null;
-      _dockOrbit.reset();
-      _dockPage.value = 1;
+      if (pending) _selectDockPage(_dockTarget);
+      _slideTarget = _dockTarget;
+      _dockOrbit.value = _dockSlide.value = _dockPage.value = 1;
     }
     if (mounted) setState(_updateMotion);
   }
@@ -213,6 +231,7 @@ class _StarShellState extends State<_StarShell>
       morph.dispose();
     }
     _dockOrbit.dispose();
+    _dockSlide.dispose();
     _dockPage.dispose();
     _tabSelection.dispose();
     _scene.dispose();
@@ -223,24 +242,46 @@ class _StarShellState extends State<_StarShell>
 
   void _pulse([int direction = 1]) => _scene.pulse(direction, model.intensity);
 
+  void _selectDockPage(int index) {
+    // The dock owns this transition. A simultaneous reverse hero flight would
+    // paint the outgoing plugin on top of the destination.
+    _navigator.currentState?.popUntil((route) {
+      if (route.isFirst) return true;
+      if (route is StarPageRoute) route.finishOnTabSwitch();
+      return false;
+    });
+    _tabSelection.value = index;
+  }
+
   void _switchTab(int index) {
+    if (index == _dockTarget) {
+      if (index == _tab) {
+        _navigator.currentState?.popUntil((route) => route.isFirst);
+      }
+      return;
+    }
     _dockSwitch?.cancel();
-    _dockSwitch = null;
-    _dockOrbit.reset();
-    final nav = _navigator.currentState!;
-    nav.popUntil((route) => route.isFirst);
-    if (index == _tab) return;
+    _ferryFrom = _ferryPosition;
+    _dockTarget = index;
+    _dockDirection = index == 1 ? 1 : -1;
     void change() {
       if (!mounted) return;
-      setState(() => _tabSelection.value = index);
-      if (!_still && _foreground) _dockPage.forward(from: 0);
+      _slideFrom = _markerPosition;
+      _slideTarget = index;
+      setState(() => _selectDockPage(index));
+      if (!_still && _foreground) {
+        _dockSlide.forward(from: 0);
+        _dockPage.forward(from: 0);
+      } else {
+        _dockSlide.value = _dockPage.value = 1;
+      }
     }
 
     if (_still || !_foreground) {
+      _dockOrbit.value = 1;
       change();
       return;
     }
-    _dockDirection = index == 1 ? 1 : -1;
     _dockOrbit.duration = Duration(
       milliseconds: switch (model.intensity) {
         'soft' => 440,
@@ -248,7 +289,7 @@ class _StarShellState extends State<_StarShell>
         _ => 500,
       },
     );
-    _dockOrbit.forward();
+    _dockOrbit.forward(from: 0);
     _pulse(_dockDirection);
     _dockSwitch = Timer(const Duration(milliseconds: 82), change);
   }
@@ -258,7 +299,7 @@ class _StarShellState extends State<_StarShell>
 
   void _morphTo(String id, double target) {
     final animation = _morph(id);
-    if (_still || !_foreground) {
+    if (_still || !_foreground || _dockTarget != _tab) {
       animation.value = target;
       return;
     }
@@ -322,6 +363,7 @@ class _StarShellState extends State<_StarShell>
 
   void _scheduleCards(ShelfEntry plugin) {
     if (plugin.id.startsWith('builtin.') ||
+        model.watched == plugin.id ||
         model.starCards.containsKey(plugin.id) ||
         model.starCardErrors.containsKey(plugin.id) ||
         !_scheduledCards.add(plugin.id)) {
@@ -479,7 +521,7 @@ class _RootStarPageState extends State<_RootStarPage> {
       return AnimatedBuilder(
         animation: animation,
         builder: (context, child) {
-          final value = animation.isAnimating
+          final value = !host._still && animation.isAnimating
               ? _curve.transform(animation.value)
               : 1.0;
           return Opacity(
@@ -503,6 +545,10 @@ class _RootStarPageState extends State<_RootStarPage> {
 }
 
 class StarPageRoute extends PageRouteBuilder<void> {
+  void finishOnTabSwitch() {
+    controller?.reverseDuration = Duration.zero;
+  }
+
   StarPageRoute({
     required WidgetBuilder builder,
     required bool still,
@@ -556,8 +602,7 @@ class _StarLibrary extends StatelessWidget {
               SliverToBoxAdapter(
                 child: _StarColumn(
                   children: [
-                    _Mast(host),
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 14),
                     TextField(
                       controller: host._query,
                       decoration: InputDecoration(
@@ -590,19 +635,24 @@ class _StarLibrary extends StatelessWidget {
                           '${model.error ?? model.catalogError} · 重试',
                         ),
                       ),
-                    if (term.isEmpty)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: Text(
-                          '${plugins.length} 个插件 · 7 项内置功能',
-                          style: TextStyle(
-                            fontFamily: _mono,
-                            fontFamilyFallback: const [_serif],
-                            fontSize: 10,
-                            color: StarPalette.of(context).muted,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${plugins.length} 个插件 · 7 项内置功能',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: StarPalette.of(context).muted,
+                            ),
                           ),
                         ),
-                      ),
+                        TextButton.icon(
+                          onPressed: host._openDirectory,
+                          icon: const Icon(Icons.add, size: 17),
+                          label: const Text('添加插件'),
+                        ),
+                      ],
+                    ),
                     if (term.isNotEmpty)
                       _SearchResults(host: host, plugins: plugins, term: term),
                     const SizedBox(height: 10),
@@ -674,153 +724,6 @@ class _StarColumn extends StatelessWidget {
   );
 }
 
-class _Mast extends StatelessWidget {
-  const _Mast(this.host);
-  final _StarShellState host;
-  @override
-  Widget build(BuildContext context) {
-    final palette = StarPalette.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 21),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: palette.light
-                      ? const Color(0xffe9e8e3)
-                      : const Color(0xffc6e5dd),
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: const Text(
-                  'WW',
-                  style: TextStyle(
-                    color: Color(0xff2b3035),
-                    fontFamily: _serif,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 15,
-                    letterSpacing: -1,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 9),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'WaterWidget',
-                      style: TextStyle(
-                        fontFamily: _serif,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 17,
-                      ),
-                    ),
-                    Text(
-                      'YOUR DAILY ORBIT',
-                      style: TextStyle(
-                        fontFamily: _mono,
-                        fontSize: 8,
-                        letterSpacing: 1.1,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (MediaQuery.sizeOf(context).width >= 380 &&
-                  MediaQuery.textScalerOf(context).scale(16) <= 23)
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(11),
-                    border: Border.all(color: palette.line),
-                  ),
-                  child: Row(
-                    children: [
-                      for (final (mode, label, icon) in const [
-                        (ThemeMode.system, '跟随系统', Icons.monitor_outlined),
-                        (ThemeMode.light, '浅色', Icons.light_mode_outlined),
-                        (ThemeMode.dark, '深色', Icons.dark_mode_outlined),
-                      ])
-                        IconButton(
-                          tooltip: label,
-                          isSelected: host.model.theme == mode,
-                          constraints: const BoxConstraints.tightFor(
-                            width: 44,
-                            height: 44,
-                          ),
-                          style: IconButton.styleFrom(
-                            backgroundColor: host.model.theme == mode
-                                ? palette.line
-                                : null,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(9),
-                            ),
-                          ),
-                          onPressed: () => unawaited(
-                            host._run(() => host.model.setTheme(mode)),
-                          ),
-                          icon: Icon(icon, size: 17),
-                        ),
-                    ],
-                  ),
-                )
-              else
-                IconButton(
-                  tooltip: '外观模式',
-                  onPressed: () => _appearance(context),
-                  icon: Icon(switch (host.model.theme) {
-                    ThemeMode.light => Icons.light_mode_outlined,
-                    ThemeMode.dark => Icons.dark_mode_outlined,
-                    _ => Icons.brightness_auto_outlined,
-                  }, size: 21),
-                ),
-              IconButton(
-                tooltip: '管理插件',
-                onPressed: host._openDirectory,
-                icon: const Icon(Icons.extension_outlined, size: 21),
-              ),
-            ],
-          ),
-          const SizedBox(height: 19),
-          Divider(height: 1, color: palette.line),
-        ],
-      ),
-    );
-  }
-
-  void _appearance(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final (mode, label) in const [
-              (ThemeMode.system, '跟随系统'),
-              (ThemeMode.light, '浅色'),
-              (ThemeMode.dark, '深色'),
-            ])
-              ListTile(
-                title: Text(label),
-                trailing: host.model.theme == mode
-                    ? const Icon(Icons.check)
-                    : null,
-                onTap: () {
-                  Navigator.pop(sheet);
-                  unawaited(host._run(() => host.model.setTheme(mode)));
-                },
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _SearchResults extends StatelessWidget {
   const _SearchResults({
     required this.host,
@@ -886,6 +789,7 @@ class _StarCard extends StatefulWidget {
 class _StarCardState extends State<_StarCard>
     with SingleTickerProviderStateMixin {
   late final _spread = AnimationController(vsync: this, value: _open ? 1 : 0);
+  final _anchors = _OrbitAnchors();
   _StarShellState get host => widget.host;
   ShelfEntry get book => widget.book;
   bool get _open => host.model.expanded.contains(book.id);
@@ -915,22 +819,15 @@ class _StarCardState extends State<_StarCard>
     } else {
       _spread.animateTo(
         next ? 1 : 0,
-        duration: Duration(milliseconds: next ? 340 : 210),
-        curve: _curve,
+        duration: Duration(
+          milliseconds:
+              ((next ? 340 : 210) * ((next ? 1.0 : 0.0) - _spread.value).abs())
+                  .round(),
+        ),
       );
     }
     host._pulse(next ? 1 : -1);
     unawaited(host._run(() => host.model.toggleExpanded(book.id)));
-  }
-
-  Widget _animateExpansion(Widget child) {
-    if (host._still) return child;
-    return AnimatedSize(
-      duration: Duration(milliseconds: _open ? 360 : 240),
-      curve: _curve,
-      alignment: Alignment.topCenter,
-      child: child,
-    );
   }
 
   @override
@@ -939,149 +836,184 @@ class _StarCardState extends State<_StarCard>
     final tint = palette.tint(book.id);
     final features = host.features(book);
     final quick = starQuickItems(book.id, features, host.model.shortcuts);
-    final builtIn = book.id.startsWith('builtin.');
-    final error = host.model.starCardErrors[book.id];
+    final progress = host._still
+        ? AlwaysStoppedAnimation<double>(_open ? 1 : 0)
+        : _spread;
     return _Surface(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+      child: _StarTrace(
+        host: host,
+        id: book.id,
+        anchors: _anchors,
+        count: quick.length,
+        progress: progress,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _family(book.id),
+                    style: TextStyle(
+                      color: palette.muted,
+                      fontFamily: _mono,
+                      fontSize: 10,
+                      letterSpacing: .9,
+                    ),
+                  ),
+                ),
+                Icon(Icons.circle, size: 5, color: tint),
+                const SizedBox(width: 6),
+                Text(
+                  _status(host, book),
+                  style: TextStyle(color: palette.muted, fontSize: 11),
+                ),
+              ],
+            ),
+            Semantics(
+              button: true,
+              expanded: _open,
+              label: '${book.title}快捷入口',
+              child: InkWell(
+                onTap: _toggle,
+                splashFactory: NoSplash.splashFactory,
+                highlightColor: tint.withValues(alpha: .04),
+                borderRadius: BorderRadius.circular(12),
+                child: _StarHeader(
+                  host: host,
+                  book: book,
+                  anchors: _anchors,
+                  detail: false,
+                  spread: progress,
+                  expanded: _open,
+                ),
+              ),
+            ),
+            AnimatedBuilder(
+              animation: progress,
+              child: _quickPanel(context, features, quick, tint),
+              builder: (_, child) {
+                if (progress.value == 0 && !_open) {
+                  return const SizedBox.shrink();
+                }
+                return ExcludeFocus(
+                  excluding: !_open,
+                  child: ExcludeSemantics(
+                    excluding: !_open,
+                    child: IgnorePointer(
+                      ignoring: !_open,
+                      child: ClipRect(
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          heightFactor: _curve.transform(progress.value),
+                          child: child,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _quickPanel(
+    BuildContext context,
+    List<ArchiveFeature> features,
+    List<ArchiveFeature> quick,
+    Color tint,
+  ) {
+    final palette = StarPalette.of(context);
+    final error = host.model.starCardErrors[book.id];
+    final builtIn = book.id.startsWith('builtin.');
+    final buttons = [
+      for (var i = 0; i < quick.length; i++)
+        _OrbitButton(
+          title: _titles[quick[i].id] ?? quick[i].title,
+          tint: tint,
+          pin: _anchors.feature(i),
+          primary: i == 0,
+          onTap: () => host._feature(book, quick[i]),
+        ),
+    ];
+    final stacked =
+        MediaQuery.sizeOf(context).width <= 365 ||
+        MediaQuery.textScalerOf(context).scale(12) > 17;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Divider(color: palette.line, height: 1),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          child: Row(
             children: [
               Expanded(
-                child: Text(
-                  _family(book.id),
-                  style: TextStyle(
-                    color: palette.muted,
-                    fontFamily: _mono,
-                    fontSize: 10,
-                    letterSpacing: .9,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: ColoredBox(
+                    color: palette.surface,
+                    child: Text(
+                      '快捷功能',
+                      style: TextStyle(fontSize: 11, color: palette.muted),
+                    ),
                   ),
                 ),
               ),
-              Icon(Icons.circle, size: 5, color: tint),
-              const SizedBox(width: 6),
               Text(
-                _status(host, book),
-                style: TextStyle(color: palette.muted, fontSize: 11),
+                '${quick.length}/2',
+                style: TextStyle(fontFamily: _mono, fontSize: 10, color: tint),
               ),
             ],
           ),
-          Semantics(
-            button: true,
-            expanded: _open,
-            label: '${book.title}快捷入口',
-            child: InkWell(
-              onTap: _toggle,
-              borderRadius: BorderRadius.circular(12),
-              child: _StarHeader(
-                host: host,
-                book: book,
-                detail: false,
-                spread: _spread,
-                expanded: _open,
-              ),
+        ),
+        if (error != null)
+          TextButton(
+            onPressed: () => unawaited(
+              host._run(() => host.model.ensureStarCards(book.id, retry: true)),
+            ),
+            child: Text('$error · 重试'),
+          )
+        else if (!builtIn && !host.model.starCards.containsKey(book.id))
+          const Padding(
+            padding: EdgeInsets.all(12),
+            child: LinearProgressIndicator(minHeight: 2),
+          )
+        else if (stacked)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: buttons,
+          )
+        else
+          Row(
+            spacing: 8,
+            children: [for (final button in buttons) Expanded(child: button)],
+          ),
+        Padding(
+          padding: const EdgeInsets.only(top: 5, bottom: 7),
+          child: TextButton(
+            onPressed: () => unawaited(host._openPlugin(book)),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _OrbitPin(_anchors.end, tint, diamond: true),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    features.isEmpty
+                        ? '查看全部 ↗'
+                        : '查看全部 ${features.length} 项${builtIn ? '功能' : '卡片'} ↗',
+                  ),
+                ),
+              ],
             ),
           ),
-          _animateExpansion(
-            !_open
-                ? const SizedBox.shrink()
-                : Stack(
-                    children: [
-                      Positioned.fill(
-                        child: IgnorePointer(
-                          child: RepaintBoundary(
-                            child: CustomPaint(
-                              painter: StarOrbitPainter(
-                                scene: host._scene,
-                                color: tint,
-                                detail: false,
-                                still: host._still,
-                                rows: quick.length,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      Column(
-                        children: [
-                          Divider(color: palette.line, height: 1),
-                          Padding(
-                            padding: const EdgeInsets.only(top: 10, bottom: 6),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '快捷功能',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: palette.muted,
-                                    ),
-                                  ),
-                                ),
-                                Text(
-                                  '${quick.length}/2',
-                                  style: TextStyle(
-                                    fontFamily: _mono,
-                                    fontSize: 10,
-                                    color: tint,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (error != null)
-                            TextButton(
-                              onPressed: () => unawaited(
-                                host._run(
-                                  () => host.model.ensureStarCards(
-                                    book.id,
-                                    retry: true,
-                                  ),
-                                ),
-                              ),
-                              child: Text('$error · 重试'),
-                            )
-                          else if (!builtIn &&
-                              !host.model.starCards.containsKey(book.id))
-                            const Padding(
-                              padding: EdgeInsets.all(12),
-                              child: LinearProgressIndicator(minHeight: 2),
-                            )
-                          else if (quick.isNotEmpty)
-                            Row(
-                              children: [
-                                for (var i = 0; i < quick.length; i++) ...[
-                                  if (i > 0) const SizedBox(width: 8),
-                                  Expanded(
-                                    child: _OrbitButton(
-                                      title:
-                                          _titles[quick[i].id] ??
-                                          quick[i].title,
-                                      tint: tint,
-                                      primary: i == 0,
-                                      onTap: () =>
-                                          host._feature(book, quick[i]),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          TextButton(
-                            onPressed: () => unawaited(host._openPlugin(book)),
-                            child: Text(
-                              features.isEmpty
-                                  ? '查看全部 ↗'
-                                  : '查看全部 ${features.length} 项${builtIn ? '功能' : '卡片'} ↗',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -1112,11 +1044,13 @@ class _StarHeader extends StatelessWidget {
     required this.host,
     required this.book,
     required this.detail,
+    required this.anchors,
     required this.spread,
     this.expanded = false,
   });
   final _StarShellState host;
   final ShelfEntry book;
+  final _OrbitAnchors anchors;
   final bool detail, expanded;
   final Animation<double> spread;
 
@@ -1127,7 +1061,7 @@ class _StarHeader extends StatelessWidget {
       final narrow = constraints.maxWidth < 355;
       final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
       final edge =
-          (detail ? (narrow ? 134.0 : 165.0) : (narrow ? 132.0 : 160.0)) *
+          (detail ? (narrow ? 108.0 : 122.0) : (narrow ? 132.0 : 160.0)) *
           (textScale > 1.45 ? .72 : 1);
       final core = StarPlanet(
         id: book.id,
@@ -1138,36 +1072,50 @@ class _StarHeader extends StatelessWidget {
         edge: edge,
       );
       return ConstrainedBox(
-        constraints: BoxConstraints(minHeight: narrow ? 156 : 175),
+        constraints: BoxConstraints(
+          minHeight: detail ? edge + 20 : (narrow ? 156 : 175),
+        ),
         child: Row(
           children: [
-            Hero(
-              tag: 'planet:${book.id}',
-              flightShuttleBuilder: (context, animation, direction, from, to) =>
-                  FittedBox(child: core),
-              child: core,
+            SizedBox.square(
+              key: anchors.planet,
+              dimension: edge,
+              child: Hero(
+                tag: 'planet:${book.id}',
+                flightShuttleBuilder: (
+                  context,
+                  animation,
+                  direction,
+                  from,
+                  to,
+                ) => FittedBox(child: core),
+                child: core,
+              ),
             ),
             SizedBox(width: narrow ? 9 : 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Hero(
-                    tag: 'name:${book.id}',
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: Text(
-                        book.title,
-                        style: TextStyle(
-                          fontFamily: _serif,
-                          fontWeight: FontWeight.w500,
-                          fontSize: detail
-                              ? 30
-                              : narrow
-                              ? 25
-                              : 29,
-                          height: 1.22,
-                          color: palette.ink,
+                  KeyedSubtree(
+                    key: anchors.title,
+                    child: Hero(
+                      tag: 'name:${book.id}',
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: Text(
+                          book.title,
+                          style: TextStyle(
+                            fontFamily: _serif,
+                            fontWeight: FontWeight.w500,
+                            fontSize: detail
+                                ? 30
+                                : narrow
+                                ? 25
+                                : 29,
+                            height: 1.22,
+                            color: palette.ink,
+                          ),
                         ),
                       ),
                     ),
@@ -1245,6 +1193,7 @@ class _PluginStarPage extends StatefulWidget {
 
 class _PluginStarPageState extends State<_PluginStarPage> {
   final _target = GlobalKey();
+  final _anchors = _OrbitAnchors();
   bool _focused = false;
   _StarShellState get host => widget.host;
   CatalogController get model => host.model;
@@ -1301,56 +1250,53 @@ class _PluginStarPageState extends State<_PluginStarPage> {
         },
         child: StarPage(
           children: [
-            _Surface(
-              padding: const EdgeInsets.all(15),
-              child: _StarHeader(
-                host: host,
-                book: book,
-                detail: true,
-                spread: const AlwaysStoppedAnimation<double>(1),
-              ),
-            ),
-            const SizedBox(height: 18),
-            if (builtin && features.isNotEmpty) ...[
-              Text('主要功能', style: _heading(context, 17)),
-              const SizedBox(height: 7),
-              _Surface(child: _featureRow(book, features.first, builtin)),
-              const SizedBox(height: 15),
-            ],
-            if (features.isNotEmpty) ...[
-              Text(builtin ? '更多功能' : '插件卡片', style: _heading(context, 17)),
-              const SizedBox(height: 6),
-              _Surface(
-                child: Stack(
-                  children: [
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: RepaintBoundary(
-                          child: CustomPaint(
-                            painter: StarOrbitPainter(
-                              scene: host._scene,
-                              color: tint,
-                              detail: true,
-                              still: host._still,
-                              rows: features.length - (builtin ? 1 : 0),
-                            ),
-                          ),
-                        ),
+            _StarTrace(
+              host: host,
+              id: book.id,
+              anchors: _anchors,
+              count: features.length,
+              detail: true,
+              progress: host._still
+                  ? kAlwaysCompleteAnimation
+                  : (ModalRoute.of(context)?.animation ??
+                        kAlwaysCompleteAnimation),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _StarHeader(
+                    host: host,
+                    book: book,
+                    anchors: _anchors,
+                    detail: true,
+                    spread: const AlwaysStoppedAnimation<double>(1),
+                  ),
+                  if (builtin && features.isNotEmpty) ...[
+                    _featureRow(book, features.first, 0, primary: true),
+                    const SizedBox(height: 18),
+                  ],
+                  if (features.length > (builtin ? 1 : 0)) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(left: 33, bottom: 7),
+                      child: Text(
+                        builtin ? '更多功能' : '插件卡片',
+                        style: _heading(context, 16),
                       ),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.only(left: 18),
-                      child: Column(
-                        children: [
-                          for (final feature in features.skip(builtin ? 1 : 0))
-                            _featureRow(book, feature, builtin),
-                        ],
-                      ),
+                    for (var i = builtin ? 1 : 0; i < features.length; i++)
+                      _featureRow(book, features[i], i),
+                  ],
+                  if (builtin || book.enabled && book.hasLogin) ...[
+                    const SizedBox(height: 18),
+                    _pinnedRow(
+                      _anchors.end,
+                      tint,
+                      _pluginAccount(book),
+                      primary: true,
                     ),
                   ],
-                ),
+                ],
               ),
-            ],
+            ),
             if (!builtin && !book.enabled)
               const Padding(
                 padding: EdgeInsets.all(12),
@@ -1378,46 +1324,171 @@ class _PluginStarPageState extends State<_PluginStarPage> {
                 ),
               _PluginPermissions(host: host, book: book),
             ],
-            if (builtin) ...[
-              const SizedBox(height: 18),
-              _Surface(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  book.id == 'builtin.water'
-                      ? _text(host.state['accountSubtitle'], '查看当前用水状态')
-                      : _text(
-                          _map(host.state['door'])['battery'],
-                          _status(host, book),
-                        ),
-                ),
-              ),
-            ],
           ],
         ),
       );
     },
   );
 
-  Widget _featureRow(ShelfEntry book, ArchiveFeature feature, bool builtin) {
+  Widget _pinnedRow(
+    GlobalKey pin,
+    Color tint,
+    Widget content, {
+    bool primary = false,
+  }) => Row(
+    children: [
+      SizedBox(
+        width: 33,
+        child: Center(child: _OrbitPin(pin, tint, primary: primary)),
+      ),
+      Expanded(child: content),
+    ],
+  );
+
+  Widget _pluginAccount(ShelfEntry book) {
+    final (String label, String status, VoidCallback open) = switch (book.id) {
+      'builtin.water' => (
+        host.state['hasAppToken'] == true ? '管理用水账户' : '用水登录',
+        _text(host.state['accountSubtitle']),
+        () => unawaited(
+          host._run(
+            () => model.starAction(
+              host.state['hasAppToken'] == true ? 'accounts' : 'login',
+            ),
+          ),
+        ),
+      ),
+      'builtin.door' => (
+        _map(host.state['door'])['bound'] == true ? '管理门锁绑定' : '登录并绑定门锁',
+        _text(_map(host.state['door'])['label'], _status(host, book)),
+        () => unawaited(host._run(() => model.starAction('doorBinding'))),
+      ),
+      _ => (
+        '登录此插件',
+        '在${book.title}中登录',
+        () => unawaited(host._run(() => model.openPluginLogin(book.id))),
+      ),
+    };
+    return _Surface(
+      child: _Row(
+        title: label,
+        subtitle: status,
+        icon: Icons.key_outlined,
+        onTap: open,
+      ),
+    );
+  }
+
+  Widget _featureRow(
+    ShelfEntry book,
+    ArchiveFeature feature,
+    int index, {
+    bool primary = false,
+  }) {
+    final palette = StarPalette.of(context);
+    final tint = palette.tint(book.id);
+    final label = _titles[feature.id] ?? feature.title;
     final active = model.shortcuts.contains(
       CatalogController.keyFor(book.id, feature.id),
     );
-    return _Row(
-      key: widget.focusCard == feature.id ? _target : null,
-      title: _titles[feature.id] ?? feature.title,
-      subtitle: feature.description,
-      icon: _icons[feature.id] ?? Icons.notes_outlined,
-      onTap: builtin ? () => host._openService(feature.id) : null,
-      trailing: IconButton(
-        tooltip: active
-            ? '取消快捷方式：${_titles[feature.id] ?? feature.title}'
-            : '添加快捷方式：${_titles[feature.id] ?? feature.title}',
-        onPressed: () => host._shortcut(book, feature),
-        icon: Icon(
-          active ? Icons.star : Icons.star_border,
-          color: StarPalette.of(context).tint(book.id),
+    final builtin = book.id.startsWith('builtin.');
+    return _pinnedRow(
+      _anchors.feature(index),
+      tint,
+      DecoratedBox(
+        key: widget.focusCard == feature.id ? _target : null,
+        decoration: primary
+            ? BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    tint.withValues(alpha: .12),
+                    tint.withValues(alpha: .025),
+                  ],
+                ),
+                borderRadius: BorderRadius.circular(17),
+                border: Border.all(color: tint.withValues(alpha: .32)),
+              )
+            : BoxDecoration(
+                border: Border(top: BorderSide(color: palette.line)),
+              ),
+        child: Row(
+          children: [
+            Expanded(
+              child: InkWell(
+                onTap: builtin ? () => host._openService(feature.id) : null,
+                borderRadius: BorderRadius.circular(11),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: primary ? 96 : 72),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: tint.withValues(alpha: .10),
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child: Icon(
+                            _icons[feature.id] ?? Icons.notes_outlined,
+                            color: tint,
+                            size: 19,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (primary)
+                                Text(
+                                  '主要功能',
+                                  style: TextStyle(
+                                    color: palette.muted,
+                                    fontSize: 10,
+                                  ),
+                                ),
+                              Text(
+                                label,
+                                style: TextStyle(
+                                  color: primary ? tint : palette.ink,
+                                  fontSize: primary ? 18 : 16,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              if (feature.description.isNotEmpty)
+                                Text(
+                                  feature.description,
+                                  style: TextStyle(
+                                    color: palette.muted,
+                                    fontSize: 12,
+                                    height: 1.5,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            IconButton(
+              isSelected: active,
+              tooltip: '${active ? '取消' : '添加'}快捷方式：$label',
+              onPressed: () => host._shortcut(book, feature),
+              icon: Icon(Icons.star_border, color: tint),
+              selectedIcon: Icon(Icons.star, color: tint),
+            ),
+          ],
         ),
       ),
+      primary: primary,
     );
   }
 }
@@ -1582,7 +1653,6 @@ class _Surface extends StatelessWidget {
 
 class _Row extends StatelessWidget {
   const _Row({
-    super.key,
     required this.title,
     this.subtitle = '',
     this.icon,
@@ -1610,18 +1680,21 @@ class _OrbitButton extends StatelessWidget {
   const _OrbitButton({
     required this.title,
     required this.tint,
+    required this.pin,
     required this.primary,
     required this.onTap,
   });
   final String title;
   final Color tint;
+  final GlobalKey pin;
   final bool primary;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => OutlinedButton(
     style: OutlinedButton.styleFrom(
-      minimumSize: const Size(0, 46),
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 8),
+      minimumSize: const Size(0, 52),
+      alignment: Alignment.centerLeft,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       backgroundColor: primary ? tint.withValues(alpha: .13) : null,
       foregroundColor: StarPalette.of(context).ink,
       side: BorderSide(color: tint.withValues(alpha: primary ? .36 : .22)),
@@ -1634,128 +1707,14 @@ class _OrbitButton extends StatelessWidget {
       ),
     ),
     onPressed: onTap,
-    child: Text(title, textAlign: TextAlign.center),
+    child: Row(
+      children: [
+        _OrbitPin(pin, tint, primary: primary),
+        const SizedBox(width: 8),
+        Expanded(child: Text(title)),
+      ],
+    ),
   );
-}
-
-class _StarDock extends StatelessWidget {
-  const _StarDock({required this.host});
-  final _StarShellState host;
-  @override
-  Widget build(BuildContext context) {
-    final palette = StarPalette.of(context);
-    final ink = palette.light
-        ? const Color(0xff41494f)
-        : const Color(0xffb8dfdb);
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 360),
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          _Surface(
-            padding: const EdgeInsets.all(5),
-            child: AnimatedBuilder(
-              animation: host._dockOrbit,
-              builder: (context, _) {
-                final t = host._dockOrbit.value;
-                final active = t > 0 && t < 1;
-                final scale = !active
-                    ? 1.0
-                    : t < .17
-                    ? 1 - .85 * t / .17
-                    : t > .72
-                    ? .15 + .85 * ((t - .72) / .28)
-                    : .06;
-                return Row(
-                  children: [
-                    for (final (index, label, icon) in const [
-                      (0, '星域', Icons.public_outlined),
-                      (1, '我的', Icons.person_outline),
-                    ])
-                      Expanded(
-                        child: Semantics(
-                          selected: host._tab == index,
-                          button: true,
-                          child: InkWell(
-                            onTap: () => host._switchTab(index),
-                            borderRadius: BorderRadius.circular(12),
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                if (host._tab == index)
-                                  Positioned.fill(
-                                    child: Transform.scale(
-                                      scale: scale,
-                                      child: DecoratedBox(
-                                        decoration: BoxDecoration(
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                          color: ink,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 13,
-                                    horizontal: 6,
-                                  ),
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        icon,
-                                        size: 17,
-                                        color: host._tab == index && scale > .8
-                                            ? palette.background
-                                            : palette.ink,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Flexible(
-                                        child: Text(
-                                          label,
-                                          style: TextStyle(
-                                            color:
-                                                host._tab == index && scale > .8
-                                                ? palette.background
-                                                : palette.ink,
-                                            fontSize: 13,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
-          ),
-          Positioned.fill(
-            top: -12,
-            child: IgnorePointer(
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  painter: DockOrbitPainter(
-                    host._dockOrbit,
-                    host._dockDirection,
-                    host._dockDirection > 0 ? palette.door : palette.life,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _StarProfile extends StatelessWidget {
@@ -1768,39 +1727,6 @@ class _StarProfile extends StatelessWidget {
         const SizedBox(height: 23),
         Text('我的空间', style: _heading(context, 32)),
         const SizedBox(height: 14),
-        _Surface(
-          child: _Row(
-            title: _text(host.state['accountTitle'], '账户管理'),
-            subtitle: _text(host.state['accountSubtitle']),
-            icon: Icons.person_outline,
-            onTap: () => host._openService('water.account'),
-          ),
-        ),
-        const SizedBox(height: 19),
-        Text('快捷优先项', style: _heading(context, 18)),
-        const SizedBox(height: 7),
-        _Surface(
-          child: Column(
-            children: [
-              for (final book in [
-                ...host.model.builtin,
-                ...host.model.extensions.where((item) => item.enabled),
-              ])
-                _Row(
-                  title: book.title,
-                  subtitle:
-                      host.model.shortcuts
-                          .where((key) => key.startsWith('${book.id}|'))
-                          .isEmpty
-                      ? '使用默认快捷项'
-                      : '${host.model.shortcuts.where((key) => key.startsWith('${book.id}|')).length}/2 项',
-                  icon: Icons.star_border,
-                  onTap: () => unawaited(host._openPlugin(book)),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 19),
         Text('显示与动效', style: _heading(context, 18)),
         const SizedBox(height: 7),
         _Surface(
@@ -1815,8 +1741,8 @@ class _StarProfile extends StatelessWidget {
                       value: ThemeMode.system,
                       child: Text('跟随系统'),
                     ),
-                    DropdownMenuItem(value: ThemeMode.light, child: Text('浅色')),
-                    DropdownMenuItem(value: ThemeMode.dark, child: Text('深色')),
+                    DropdownMenuItem(value: ThemeMode.light, child: Text('白天')),
+                    DropdownMenuItem(value: ThemeMode.dark, child: Text('夜晚')),
                   ],
                   onChanged: (mode) {
                     if (mode != null) {
@@ -1876,8 +1802,11 @@ class _StarProfile extends StatelessWidget {
           title: '关于 WaterWidget',
           subtitle: host.model.version,
           icon: Icons.info_outline,
-          onTap: () =>
-              showLicensePage(context: context, applicationName: 'WaterWidget'),
+          onTap: () => showLicensePage(
+            context: context,
+            applicationName: 'WaterWidget',
+            applicationVersion: host.model.version,
+          ),
         ),
         const SizedBox(height: 18),
       ],

@@ -74,6 +74,21 @@ class HelloService : Service() {
 
 `cards` 是 JSON 数组，`id`、`title`、`body` 都是字符串。响应上限为 64 KiB UTF-8、20 张卡片、JSON 深度 4。把取卡做成快速、可重复的读取操作，优先返回本地数据。宿主对每次 RPC 有 2 秒响应时限，首次连接与取卡总预算为 5 秒。
 
+### 插件自己的登录页（可选，v1 和 v2 均可用）
+
+需要账号的插件在自己的 APK 中提供一个登录 Activity。在 `<application>` 内声明一个已启用、可导出、无需调用方权限的入口，类名替换为实际实现。
+
+```xml
+<activity android:name=".AccountActivity" android:exported="true">
+    <intent-filter>
+        <action android:name="com.water.widget.plugin.action.LOGIN" />
+        <category android:name="android.intent.category.DEFAULT" />
+    </intent-filter>
+</activity>
+```
+
+启用并信任插件后，详情页会显示「登录此插件」。宿主只在该插件包内查找唯一匹配的 Activity，点击后以显式 Intent 打开。插件负责身份验证、保存会话以及调用 `finish()` 返回。宿主在返回后重新读取卡片，登录结果以插件自己的会话为准。用户取消也能正常返回。没有账号功能的插件可以省略此声明。此操作不传递账号、令牌或文件授权，不需要改动 AIDL。
+
 ## 3. 可选的 v2 文件能力
 
 只有需要处理用户主动选择的文件时，才把清单里的协议和 `protocolVersion()` 一起改为 `2`，并在应用级增加以下声明。
@@ -112,7 +127,7 @@ https://github.com/OWNER/REPO/releases/download/v1.0.0/hello-1.0.0.apk
 
 ## 5. 在 WaterWidget 验收
 
-1. 在普通版「插件」或档案版「管理插件」点「GitHub 导入」，粘贴链接并选中 APK。也可以从系统文件选择器本地导入。
+1. 在「星域」点「添加插件」，选择「GitHub 导入」，粘贴链接并选中 APK。也可以从系统文件选择器本地导入。
 2. 核对提示中的包名和证书指纹，确认信任。登记后可从浏览器下载对应 APK，交给 Android 安装，再回 WaterWidget 启用。已装过同一 APK 时，可直接在宿主启用。当前 GitHub 导入面向可公开访问的 Release，不使用 GitHub 登录凭据。
 3. 从宿主验证卡片。v2 再使用合成文件测试授权、128 KiB 边界、取消和撤权。同签覆盖更新应保留授权，同签卸载重装则需重新授予。
 4. 如果 HyperOS 等系统拦截跨应用服务冷启动，先正常打开插件，再回宿主重试，以区分系统启动限制和协议问题。

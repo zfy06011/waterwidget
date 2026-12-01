@@ -25,7 +25,7 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun AutoTaskSettings() {
+fun AutoTaskSettings(onDismiss: (() -> Unit)? = null) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var enabled by remember { mutableStateOf(AutoTasks.enabled(context)) }
@@ -49,16 +49,19 @@ fun AutoTaskSettings() {
         onDispose { lifecycle.removeObserver(observer) }
     }
     val timeText = time.format(DateTimeFormatter.ofPattern("HH:mm"))
-    SettingsRow(Icons.Default.CheckCircle, "自动积分任务",
-        if (!enabled) "已关闭" else if (!permitted) "待授权" else "每天 $timeText",
-        onClick = { show = true })
+    if (onDismiss == null) {
+        SettingsRow(Icons.Default.CheckCircle, "自动积分任务",
+            if (!enabled) "已关闭" else if (!permitted) "待授权" else "每天 $timeText",
+            onClick = { show = true })
+    }
+    val close = onDismiss ?: { show = false }
     if (showTime) AutoTaskTimeDialog(time, onConfirm = {
         time = it
         AutoTasks.setTime(context, it)
         showTime = false
     }, onDismiss = { showTime = false })
-    if (show && !showTime) AlertDialog(
-        onDismissRequest = { show = false },
+    if ((show || onDismiss != null) && !showTime) AlertDialog(
+        onDismissRequest = close,
         title = { Text("自动积分任务") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -89,7 +92,7 @@ fun AutoTaskSettings() {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { show = false }) { Text("完成") } }
+        confirmButton = { TextButton(onClick = close) { Text("完成") } }
     )
 }
 
