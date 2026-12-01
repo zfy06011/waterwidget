@@ -63,6 +63,22 @@ class LoginUiStateFactoryTest {
     }
 
     @Test
+    fun `样例域名和格式错误的地址不能发起登录`() {
+        listOf("", "https://example.com/api/v1", "https://api.example.net/",
+            "https://service.invalid/", "http://water.example.edu/api", "https://[",
+            "https://user@water.example.edu/api", "https://water.example.edu/api?token=value"
+        ).forEach { assertFalse(LoginUiStateFactory.gatewayConfigured(it)) }
+        assertTrue(LoginUiStateFactory.gatewayConfigured("https://water.example.edu/api/v1"))
+    }
+
+    @Test
+    fun `手机号失效时缓存验证码不会使操作重新可用`() {
+        val state = LoginUiStateFactory.from(LoginPlatform.APP, true, true, "123", "1111", "2222")
+        assertFalse(state.canSendSms)
+        assertFalse(state.canLogin)
+    }
+
+    @Test
     fun `缺少服务配置时两条通道都停用`() {
         for (platform in LoginPlatform.entries) {
             val state = LoginUiStateFactory.from(

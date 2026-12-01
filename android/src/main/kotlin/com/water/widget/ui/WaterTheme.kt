@@ -139,9 +139,28 @@ private val DarkColors = darkColorScheme(
     scrim = DarkSemanticColors.scrim
 )
 
+private val StarLoginDay = LightColors.copy(
+    background = Color(0xFFF7F6F3), surface = Color(0xFFFFFEFD),
+    onBackground = Color(0xFF2B3035), onSurface = Color(0xFF2B3035),
+    onSurfaceVariant = Color(0xFF565E63), surfaceVariant = Color(0xFFEEF2EF),
+    primary = Color(0xFF286B65), onPrimary = Color.White,
+    secondaryContainer = Color(0xFFDDEDE8), onSecondaryContainer = Color(0xFF22443F),
+    outline = Color(0xFF6C827E), outlineVariant = Color(0xFFD5DDD8)
+)
+
+private val StarLoginNight = DarkColors.copy(
+    background = Color(0xFF0A1015), surface = Color(0xFF111C23),
+    onBackground = Color(0xFFEDF1ED), onSurface = Color(0xFFEDF1ED),
+    onSurfaceVariant = Color(0xFF9BAEB5), surfaceVariant = Color(0xFF1D2E35),
+    primary = Color(0xFF84CDCC), onPrimary = Color(0xFF102C2D),
+    secondaryContainer = Color(0xFF244147), onSecondaryContainer = Color(0xFFDAF0EC),
+    outline = Color(0xFF829C9E), outlineVariant = Color(0xFF38525A)
+)
+
 @Composable
 fun WaterTheme(
     mode: AppThemeMode = AppThemeMode.SYSTEM,
+    starLogin: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val darkTheme = when (mode) {
@@ -177,7 +196,12 @@ fun WaterTheme(
         )
     }
     val semanticColors = if (darkTheme) DarkSemanticColors else LightSemanticColors
-    val colorScheme = if (darkTheme) DarkColors else LightColors
+    val colorScheme = when {
+        starLogin && darkTheme -> StarLoginNight
+        starLogin -> StarLoginDay
+        darkTheme -> DarkColors
+        else -> LightColors
+    }
 
     CompositionLocalProvider(
         LocalWaterSemanticColors provides semanticColors
@@ -185,7 +209,12 @@ fun WaterTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = archiveTypography,
-            shapes = WaterShapeTokens.material,
+            shapes = if (starLogin) Shapes(
+                small = RoundedCornerShape(10.dp),
+                medium = RoundedCornerShape(12.dp),
+                large = RoundedCornerShape(17.dp),
+                extraLarge = RoundedCornerShape(20.dp)
+            ) else WaterShapeTokens.material,
             content = content
         )
     }

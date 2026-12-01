@@ -1,6 +1,7 @@
 package com.water.widget.ui
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -27,13 +30,16 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,7 +51,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -68,7 +78,8 @@ fun LoginScreen(
     onSendSms: () -> Unit,
     onLogin: () -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    captchaError: String? = null
 ) {
     val graphCodeFocusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -84,20 +95,24 @@ fun LoginScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(Brush.verticalGradient(listOf(
+                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .30f),
+                MaterialTheme.colorScheme.background
+            )))
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         LoginHero(state = state, loading = loading, onPlatformChange = onPlatformChange, onBack = onBack)
 
         // 两条通道（App / 小程序）都能用短信完成登录，表单结构相同，
         // 差别只在通道头与签名字段，由 LoginActivity 按 platform 决定。
 
-        SectionCard(state.platformTitle, state.nextHint) {
+        SectionCard(state.nextHint) {
             OutlinedTextField(
                 value = phone,
                 onValueChange = onPhoneChange,
@@ -118,7 +133,7 @@ fun LoginScreen(
                     modifier = Modifier
                         .weight(1f)
                         .height(76.dp)
-                        .clip(WaterShapeTokens.compact)
+                        .clip(MaterialTheme.shapes.small)
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center
                 ) {
@@ -133,7 +148,7 @@ fun LoginScreen(
                     }
                 }
                 Surface(
-                    shape = WaterShapeTokens.compact,
+                    shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.secondaryContainer
                 ) {
                     IconButton(
@@ -145,6 +160,11 @@ fun LoginScreen(
                     }
                 }
             }
+            if (captchaError != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(captchaError, color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = graphCode,
@@ -152,7 +172,7 @@ fun LoginScreen(
                 enabled = !loading,
                 modifier = Modifier.fillMaxWidth().focusRequester(graphCodeFocusRequester),
                 label = { Text("图形验证码") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                 singleLine = true
             )
             Spacer(Modifier.height(12.dp))
@@ -179,7 +199,7 @@ fun LoginScreen(
                 enabled = !loading && state.canLogin,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .heightIn(min = 52.dp)
             ) {
                 if (loading) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -199,16 +219,24 @@ private fun LoginHero(
     onBack: () -> Unit
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 8.dp),
+        modifier = Modifier.widthIn(max = 444.dp).fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        ArchiveNativeHeader("登录账户", onBack, "ACCOUNT / SIGN IN")
-        Text(
-            LoginPlatform.APP.description,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        TextButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("返回")
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Icon(Icons.Default.WaterDrop, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(12.dp).size(24.dp))
+            }
+            Column {
+                Text("慧生活登录", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text(state.platformDescription, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             LoginPlatform.entries.forEach { item ->
@@ -217,14 +245,14 @@ private fun LoginHero(
                         onClick = { onPlatformChange(item) },
                         enabled = !loading,
                         modifier = Modifier.weight(1f),
-                        shape = WaterShapeTokens.compact
+                        shape = MaterialTheme.shapes.small
                     ) { Text(item.title) }
                 } else {
                     FilledTonalButton(
                         onClick = { onPlatformChange(item) },
                         enabled = !loading,
                         modifier = Modifier.weight(1f),
-                        shape = WaterShapeTokens.compact
+                        shape = MaterialTheme.shapes.small
                     ) { Text(item.title) }
                 }
             }
@@ -233,15 +261,15 @@ private fun LoginHero(
 }
 
 @Composable
-private fun SectionCard(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
+private fun SectionCard(subtitle: String, content: @Composable ColumnScope.() -> Unit) {
     Card(
-        shape = WaterShapeTokens.card,
+        modifier = Modifier.widthIn(max = 444.dp).fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
-            Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(3.dp))
             Text(subtitle, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(16.dp))
             content()

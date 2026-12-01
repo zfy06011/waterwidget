@@ -191,26 +191,30 @@ class _ServicePage extends StatelessWidget {
   List<Widget> _wallet(BuildContext context) {
     final balance = state['walletBalance'];
     final bills = _rows(state['bills']);
+    final hasWaterLogin = state['hasAppToken'] == true;
     return [
       panel(
         context,
-        balance is num
+        !hasWaterLogin
+            ? '请先完成用水登录'
+            : balance is num
             ? '¥${balance.toStringAsFixed(2)}'
-            : state['hasAccount'] == true
-            ? '余额暂不可用'
-            : '请先登录',
+            : '余额暂不可用',
         state['pendingRecharge'] == true
             ? '有一笔充值订单待确认'
             : _text(state['walletMessage'], '校园钱包余额'),
         [
-          button(
-            state['pendingRecharge'] == true ? '查看充值进度' : '钱包与充值',
-            'wallet',
-          ),
-          TextButton(
-            onPressed: state['refreshing'] == true ? null : action('refresh'),
-            child: const Text('刷新'),
-          ),
+          if (hasWaterLogin) ...[
+            button(
+              state['pendingRecharge'] == true ? '查看充值进度' : '钱包与充值',
+              'wallet',
+            ),
+            TextButton(
+              onPressed: state['refreshing'] == true ? null : action('refresh'),
+              child: const Text('刷新'),
+            ),
+          ] else
+            button('用水登录', 'login'),
         ],
       ),
       section(context, '最近账单', [

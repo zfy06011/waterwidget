@@ -8,6 +8,9 @@ import android.text.TextUtils
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.water.widget.ui.LoginPlatform
 import com.water.widget.ui.LoginScreen
 import com.water.widget.ui.LoginUiStateFactory
@@ -25,14 +28,16 @@ import org.json.JSONObject
  * 与短信登录无关，也不该出现在这里。
  */
 class LoginActivity : ComponentActivity() {
-    private var platform = LoginPlatform.APP
-    private var phone = ""
-    private var graphCode = ""
-    private var smsCode = ""
+    private var platform by mutableStateOf(LoginPlatform.APP)
+    private var phone by mutableStateOf("")
+    private var graphCode by mutableStateOf("")
+    private var smsCode by mutableStateOf("")
     private var captchaKey = ""
-    private var captchaBitmap: Bitmap? = null
-    private var smsSent = false
-    private var loading = false
+    private var captchaBitmap by mutableStateOf<Bitmap?>(null)
+    private var captchaError by mutableStateOf<String?>(null)
+    private var smsSent by mutableStateOf(false)
+    private var loading by mutableStateOf(false)
+    private val configured = LoginUiStateFactory.gatewayConfigured(BuildConfig.API_GATEWAY)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,21 +59,27 @@ class LoginActivity : ComponentActivity() {
 
     private fun render() {
         setContent {
-            WaterTheme(mode = ThemeSettings.mode(this)) {
+            WaterTheme(mode = ThemeSettings.mode(this), starLogin = true) {
                 LoginScreen(
                     state = LoginUiStateFactory.from(
                         platform, captchaBitmap != null, smsSent, phone, graphCode, smsCode,
-                        gatewayConfigured = BuildConfig.API_GATEWAY.isNotBlank()
+                        gatewayConfigured = configured
                     ),
                     phone = phone,
                     graphCode = graphCode,
                     smsCode = smsCode,
                     captchaBitmap = captchaBitmap,
                     loading = loading,
-                    onPlatformChange = { platform = it; smsSent = false; render() },
-                    onPhoneChange = { phone = it.trim(); smsSent = false; render() },
-                    onGraphCodeChange = { graphCode = it.trim(); render() },
-                    onSmsCodeChange = { smsCode = it.trim(); render() },
+                    captchaError = captchaError,
+                    onPlatformChange = {
+                        if (platform != it) { platform = it; clearVerification() }
+                    },
+                    onPhoneChange = {
+                        val next = it.trim()
+                        if (phone != next) { phone = next; clearVerification() }
+                    },
+                    onGraphCodeChange = { graphCode = it.trim() },
+                    onSmsCodeChange = { smsCode = it.trim() },
                     onLoadCaptcha = { loadCaptcha() },
                     onSendSms = { sendSms() },
                     onLogin = { doLogin() },
@@ -78,50 +89,48 @@ class LoginActivity : ComponentActivity() {
         }
     }
 
+    private fun clearVerification() {
+        captchaKey = ""
+        captchaBitmap = null
+        captchaError = null
+        graphCode = ""
+        smsCode = ""
+        smsSent = false
+    }
+
     private fun loadCaptcha() {
-        if (!canUseSmsLogin()) return
-        if (!isValidPhone(phone)) {
-            toast("请输入正确的手机号")
-            return
-        }
-        setLoading(true)
-        captchaKey = IlifeApi.newCaptchaKey()
-        IlifeApi.captcha(captchaKey) { bytes, err ->
+        if (!configured || loading || !LoginUiStateFactory.validPhone(phone)) return
+        clearVerification()
+        loading = true
+        val requestKey = IlifeApi.newCaptchaKey()
+        IlifeApi.captcha(requestKey) { bytes, error ->
             runOnUiThread {
-                setLoading(false)
-                if (bytes == null) {
-                    toast("获取图形码失败: ${err ?: "未知错误"}")
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                loading = false
+                val bitmap = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                if (bitmap == null) {
+                    captchaError = error ?: "服务返回的验证码图片无法读取，请重新获取。"
                     return@runOnUiThread
                 }
-                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                if (bmp == null) {
-                    toast("图形码解析失败")
-                    return@runOnUiThread
-                }
-                captchaBitmap = bmp
-                smsSent = false
-                toast("图形码已加载，请填写后发送短信")
-                render()
+                captchaKey = requestKey
+                captchaBitmap = bitmap
             }
         }
     }
 
     private fun sendSms() {
-        if (!canUseSmsLogin()) return
-        if (!isValidPhone(phone)) {
-            toast("请输入正确的手机号")
-            return
-        }
-        if (graphCode.isBlank()) {
-            toast("请输入图形验证码")
-            return
-        }
-        setLoading(true)
+        if (!configured || loading || !LoginUiStateFactory.validPhone(phone) ||
+            captchaKey.isEmpty() || graphCode.isBlank()
+        ) return
+        smsSent = false
+        smsCode = ""
+        loading = true
         // 短信与登录必须走同一条通道（1,1 / 3.1.10），否则会出现
         // 「短信按小程序通道发、登录按 App 通道发」的混搭，验签必然对不上。
         IlifeApi.sendSms(phone, graphCode, captchaKey, platform == LoginPlatform.APP) { json, err ->
             runOnUiThread {
-                setLoading(false)
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                loading = false
                 if (json == null) {
                     toast("发送出错: ${err ?: "未知错误"}")
                     return@runOnUiThread
@@ -134,23 +143,21 @@ class LoginActivity : ComponentActivity() {
                     smsSent = false
                     toast("发送失败: ${json.optString("msg", "code=$code")}")
                 }
-                render()
             }
         }
     }
 
     private fun doLogin() {
-        if (!canUseSmsLogin()) return
-        if (smsCode.isBlank()) {
-            toast("请输入短信验证码")
-            return
-        }
-        setLoading(true)
+        if (!configured || loading || !smsSent || smsCode.isBlank() ||
+            !LoginUiStateFactory.validPhone(phone)
+        ) return
+        loading = true
         val requestPhone = phone
         val requestPlatform = platform
         IlifeApi.login(requestPhone, smsCode, requestPlatform == LoginPlatform.APP) { json, err ->
             runOnUiThread {
-                setLoading(false)
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                loading = false
                 if (json == null) {
                     toast("登录出错: ${err ?: "未知错误"}")
                     return@runOnUiThread
@@ -208,15 +215,6 @@ class LoginActivity : ComponentActivity() {
             }
         }
     }
-
-    private fun setLoading(value: Boolean) {
-        loading = value
-        render()
-    }
-
-    private fun isValidPhone(value: String): Boolean = value.matches(Regex("^1\\d{10}$"))
-
-    private fun canUseSmsLogin(): Boolean = BuildConfig.API_GATEWAY.isNotBlank()
 
     private fun toast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()

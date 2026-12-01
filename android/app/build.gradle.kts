@@ -17,7 +17,9 @@ val releaseSigningConfigured = listOf(
 ).all { !it.isNullOrBlank() }
 
 // 敏感配置：签名盐值、API 地址等从 secrets.properties 读取，不提交到版本控制。
-val secretsFile = rootProject.file("secrets.properties")
+val secretsFile = rootProject.file(
+    providers.gradleProperty("waterwidgetServiceConfigFile").orElse("secrets.properties").get()
+)
 val secretsProps = Properties()
 if (secretsFile.exists()) {
     secretsProps.load(secretsFile.inputStream())
@@ -44,7 +46,7 @@ android {
         // 正式包名保持固定；仅显式构建的本地预览使用独立包名。
         minSdk = 33
         targetSdk = 35
-        versionCode = if (clientFixPreview) 33 else 32
+        versionCode = if (clientFixPreview) 34 else 32
         manifestPlaceholders["appLabel"] = if (clientFixPreview) "星域测试版" else "@string/app_name"
         buildConfigField("boolean", "ARCHIVE_UI", clientFixPreview.toString())
         versionName = "5.7.0"

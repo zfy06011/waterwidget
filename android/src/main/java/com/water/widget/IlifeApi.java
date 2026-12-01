@@ -98,14 +98,25 @@ public class IlifeApi {
                 c.setRequestProperty("User-Agent", UA);
                 c.setConnectTimeout(15000);
                 c.setReadTimeout(15000);
-                InputStream is = c.getInputStream();
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                byte[] buf = new byte[4096];
-                int n;
-                while ((n = is.read(buf)) > 0) out.write(buf, 0, n);
-                result = out.toByteArray();
+                try (InputStream is = c.getInputStream()) {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = is.read(buf)) != -1) {
+                        if (out.size() + n > 1024 * 1024) {
+                            throw new java.io.IOException("Unexpected captcha length");
+                        }
+                        out.write(buf, 0, n);
+                    }
+                    result = out.toByteArray();
+                }
             } catch (java.io.IOException e) {
-                cb.onResult(null, e.getMessage());
+                String message = e instanceof java.net.SocketTimeoutException
+                        ? "获取图形验证码超时，请重试。"
+                        : e instanceof java.net.UnknownHostException
+                        ? "无法连接验证码服务，请检查网络后重试。"
+                        : "获取图形验证码失败，请重试。";
+                cb.onResult(null, message);
                 return;
             } finally {
                 if (c != null) c.disconnect();

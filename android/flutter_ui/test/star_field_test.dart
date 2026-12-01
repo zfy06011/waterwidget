@@ -67,6 +67,7 @@ void main() {
             'snapshot': {
               'accountTitle': '测试账户',
               'hasAccount': true,
+              'hasAppToken': true,
               'walletBalance': 21.75,
               'points': 56,
               'devices': [
@@ -128,6 +129,38 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('wallet with only a points account offers water login', (
+    tester,
+  ) async {
+    final actions = <String>[];
+    messenger.setMockMethodCallHandler(CatalogController.channel, (call) async {
+      if (call.method == 'bootstrap') {
+        return {
+          'books': [plugin('builtin.water', '慧生活', water)],
+          'reduced': true,
+          'snapshot': {'hasAccount': true, 'hasAppToken': false},
+        };
+      }
+      if (call.method == 'catalog') return [];
+      if (call.method == 'starAction') {
+        actions.add((call.arguments as Map)['action'] as String);
+        return null;
+      }
+      fail('Unexpected call ${call.method}');
+    });
+    await tester.pumpWidget(const StarFieldApp());
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '钱包');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('钱包与账单').hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.text('请先完成用水登录'), findsOneWidget);
+    expect(find.text('钱包与充值'), findsNothing);
+    await tester.tap(find.text('用水登录').hitTestable());
+    await tester.pumpAndSettle();
+    expect(actions, ['login']);
+  });
 
   testWidgets(
     'tracks end at the laid-out pins on both wide and stacked shortcuts',
