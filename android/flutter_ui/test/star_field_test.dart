@@ -130,6 +130,68 @@ void main() {
     },
   );
 
+  testWidgets(
+    'expired water login hides start and wallet actions but keeps the active stop control',
+    (tester) async {
+      final actions = <String>[];
+      messenger.setMockMethodCallHandler(CatalogController.channel, (
+        call,
+      ) async {
+        if (call.method == 'bootstrap') {
+          return {
+            'books': [plugin('builtin.water', '慧生活', water)],
+            'reduced': true,
+            'snapshot': {
+              'hasAccount': true,
+              'hasAppToken': false,
+              'waterLoginExpired': true,
+              'walletBalance': 42.0,
+              'pendingRecharge': true,
+            },
+          };
+        }
+        if (call.method == 'catalog') return [];
+        if (call.method == 'starAction') {
+          actions.add((call.arguments as Map)['action'] as String);
+          return null;
+        }
+        fail('Unexpected call ${call.method}');
+      });
+      await tester.pumpWidget(const StarFieldApp());
+      await tester.pumpAndSettle();
+      for (final (page, removed) in [('立即取水', '开始取水'), ('钱包与账单', '查看充值进度')]) {
+        await tester.enterText(find.byType(TextField), page);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find
+              .descendant(of: find.byType(ListTile), matching: find.text(page))
+              .hitTestable(),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(removed), findsNothing);
+        expect(find.text('¥42.00'), findsNothing);
+        await tester.tap(find.text('重新登录用水账户').hitTestable());
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('返回').hitTestable());
+        await tester.pumpAndSettle();
+      }
+      expect(actions, ['login', 'login']);
+      await messenger.handlePlatformMessage(
+        CatalogController.channel.name,
+        CatalogController.channel.codec.encodeMethodCall(
+          const MethodCall('starSnapshot', {
+            'hasAppToken': false,
+            'waterLoginExpired': true,
+            'session': {'device': '测试饮水设备'},
+          }),
+        ),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('global-stop-water')), findsOneWidget);
+    },
+  );
+
   testWidgets('wallet with only a points account offers water login', (
     tester,
   ) async {

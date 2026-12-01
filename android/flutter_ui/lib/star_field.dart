@@ -103,6 +103,34 @@ class _StarFieldAppState extends State<StarFieldApp>
       onSurface: palette.ink,
     ),
     scaffoldBackgroundColor: palette.background,
+    dialogTheme: DialogThemeData(
+      backgroundColor: palette.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: palette.line),
+      ),
+      titleTextStyle: TextStyle(
+        color: palette.ink,
+        fontFamily: _serif,
+        fontSize: 22,
+      ),
+    ),
+    cardTheme: CardThemeData(
+      color: palette.surface,
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(17),
+        side: BorderSide(color: palette.line),
+      ),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: palette.surface,
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+    ),
     fontFamily: 'Roboto',
     fontFamilyFallback: const [_serif],
     useMaterial3: true,
@@ -1348,7 +1376,11 @@ class _PluginStarPageState extends State<_PluginStarPage> {
   Widget _pluginAccount(ShelfEntry book) {
     final (String label, String status, VoidCallback open) = switch (book.id) {
       'builtin.water' => (
-        host.state['hasAppToken'] == true ? '管理用水账户' : '用水登录',
+        host.state['hasAppToken'] == true
+            ? '管理用水账户'
+            : host.state['waterLoginExpired'] == true
+            ? '重新登录用水账户'
+            : '用水登录',
         _text(host.state['accountSubtitle']),
         () => unawaited(
           host._run(

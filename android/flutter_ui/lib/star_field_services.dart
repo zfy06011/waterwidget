@@ -98,6 +98,8 @@ class _ServicePage extends StatelessWidget {
       );
 
   Map<Object?, Object?> get state => host.state;
+  String get waterLoginLabel =>
+      state['waterLoginExpired'] == true ? '重新登录用水账户' : '用水登录';
 
   List<Widget> _water(BuildContext context) {
     final session = _map(state['session']);
@@ -113,7 +115,9 @@ class _ServicePage extends StatelessWidget {
         active
             ? _text(session['device'])
             : !authenticated
-            ? '完成用水登录后可启动设备'
+            ? (state['waterLoginExpired'] == true
+                  ? '用水登录已过期，重新登录后可启动设备'
+                  : '完成用水登录后可启动设备')
             : _text(selected?['name'], '请在我的设备中选择饮水机'),
         [
           if (active)
@@ -125,7 +129,7 @@ class _ServicePage extends StatelessWidget {
           else if (authenticated)
             button('开始取水', 'startWater', allowed: selected != null)
           else
-            button('用水登录', 'login'),
+            button(waterLoginLabel, 'login'),
           TextButton(
             onPressed: () => host._openService('water.devices'),
             child: const Text('我的设备'),
@@ -162,7 +166,7 @@ class _ServicePage extends StatelessWidget {
               child: const Text('同步'),
             ),
           ] else
-            button('用水登录', 'login'),
+            button(waterLoginLabel, 'login'),
         ],
       ),
       if (devices.isNotEmpty)
@@ -196,13 +200,15 @@ class _ServicePage extends StatelessWidget {
       panel(
         context,
         !hasWaterLogin
-            ? '请先完成用水登录'
+            ? (state['waterLoginExpired'] == true ? '用水登录已过期' : '请先完成用水登录')
             : balance is num
             ? '¥${balance.toStringAsFixed(2)}'
             : '余额暂不可用',
         state['pendingRecharge'] == true
-            ? '有一笔充值订单待确认'
-            : _text(state['walletMessage'], '校园钱包余额'),
+            ? (hasWaterLogin ? '有一笔充值订单待确认' : '重新登录后可查看待确认的充值订单')
+            : hasWaterLogin
+            ? _text(state['walletMessage'], '校园钱包余额')
+            : '',
         [
           if (hasWaterLogin) ...[
             button(
@@ -214,7 +220,7 @@ class _ServicePage extends StatelessWidget {
               child: const Text('刷新'),
             ),
           ] else
-            button('用水登录', 'login'),
+            button(waterLoginLabel, 'login'),
         ],
       ),
       section(context, '最近账单', [

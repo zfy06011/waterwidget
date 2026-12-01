@@ -1,6 +1,6 @@
 package com.water.widget
 
-import com.water.widget.ui.ArchiveNativeHeader
+import com.water.widget.ui.StarNativeHeader
 
 import android.Manifest
 import android.app.Activity
@@ -258,7 +258,7 @@ internal fun DeviceAddScreen(
 
 @Composable
 private fun DeviceAddHero(onBack: () -> Unit) {
-    ArchiveNativeHeader("添加设备", onBack, "DEVICE / REGISTER", detail = "扫描二维码或填写设备编号")
+    StarNativeHeader("添加设备", onBack, detail = "扫描二维码或填写设备编号")
 }
 
 @Composable

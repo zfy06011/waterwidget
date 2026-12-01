@@ -28,7 +28,7 @@ class OfficialLoginActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         UI.applySystemBarAppearance(this, ThemeSettings.isDark(this))
         setContent {
-            WaterTheme(mode = ThemeSettings.mode(this)) {
+            WaterTheme(mode = ThemeSettings.mode(this), door = true) {
                 val state by viewModel.state.collectAsStateWithLifecycle()
                 OfficialLoginScreen(
                     state = state,

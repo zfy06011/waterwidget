@@ -141,7 +141,7 @@ private fun AccountsHero(accountCount: Int, onBack: () -> Unit) {
             .padding(horizontal = 4.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        ArchiveNativeHeader("账户管理", onBack, "ACCOUNT / PROFILE")
+        StarNativeHeader("账户管理", onBack)
         if (!BuildConfig.ARCHIVE_UI) {
             Text(
                 if (accountCount == 0) "还没有保存账号，从下方开始添加。" else "已保存 $accountCount 个账号，可分别管理登录信息。",

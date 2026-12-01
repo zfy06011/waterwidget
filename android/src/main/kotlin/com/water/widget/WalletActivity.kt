@@ -1,6 +1,6 @@
 package com.water.widget
 
-import com.water.widget.ui.ArchiveNativeHeader
+import com.water.widget.ui.StarNativeHeader
 
 import android.content.Intent
 import android.os.Bundle
@@ -97,7 +97,10 @@ class WalletActivity : ComponentActivity() {
         super.onResume()
         val account = AccountStore.getCurrent(this)
         val accountKey = walletAccountKey(account)
-        if (!hasLoaded || accountKey != lastAccountKey) loadWallets()
+        val missingWaterLogin = !LoginStatusStore.canUseWater(account)
+        if (!hasLoaded || accountKey != lastAccountKey || state.missingAppToken != missingWaterLogin) {
+            loadWallets()
+        }
     }
 
     override fun onDestroy() {
@@ -114,7 +117,7 @@ class WalletActivity : ComponentActivity() {
         val pendingOrder = PendingRechargeOrders.read(this, account?.phone.orEmpty())
         lastAccountKey = accountKey
         val generation = ++walletGeneration
-        if (appToken.isBlank()) {
+        if (account == null || !LoginStatusStore.canUseWater(account)) {
             scoreGeneration++
             state = WalletUiState(
                 accountName = account?.displayName().orEmpty(),
@@ -139,11 +142,7 @@ class WalletActivity : ComponentActivity() {
         IlifeApi.walletOwnerWithToken(appToken) { response, error ->
             runOnUiThread {
                 if (!canContinue(generation)) return@runOnUiThread
-                TokenValidity.expiredMessage(response, true)?.let {
-                    state = WalletUiState(accountName = account.displayName(), missingAppToken = true,
-                        errorMessage = it, pendingRechargeOrderId = state.pendingRechargeOrderId)
-                    return@runOnUiThread
-                }
+                if (handleWaterExpiry(response)) return@runOnUiThread
                 if (response == null) {
                     showError(listOfNotNull(messageAfterRefresh, "加载钱包失败：${error ?: "网络错误"}").joinToString("；"))
                     return@runOnUiThread
@@ -260,6 +259,7 @@ class WalletActivity : ComponentActivity() {
             return
         }
         val account = AccountStore.getCurrent(this) ?: return
+        if (!LoginStatusStore.canUseWater(account)) { loadWallets(); return }
         val appToken = account.appToken.orEmpty()
         if (walletAccountKey(account) != lastAccountKey) {
             loadWallets("账户已变化，请重新选择兑换钱包")
@@ -273,6 +273,7 @@ class WalletActivity : ComponentActivity() {
         IlifeApi.exchangeScoreWithToken(appToken, wallet.endpointId, score) { response, _ ->
             runOnUiThread {
                 if (!canContinue(generation)) return@runOnUiThread
+                if (handleWaterExpiry(response)) return@runOnUiThread
                 if (response != null && response.has("code") && response.optInt("code", -1) != 0) {
                     refreshAfterExchange(appToken, "兑换未成功：${response.optString("msg", "请刷新后核对积分")}", generation)
                     return@runOnUiThread
@@ -337,6 +338,7 @@ class WalletActivity : ComponentActivity() {
     private fun startRecharge() {
         if (state.loading || state.exchangeInProgress || state.pendingRechargeOrderId != null) return
         val account = AccountStore.getCurrent(this) ?: return
+        if (!LoginStatusStore.canUseWater(account)) { loadWallets(); return }
         val appToken = account.appToken.orEmpty()
         if (walletAccountKey(account) != lastAccountKey) {
             loadWallets("账号已变化，请重新选择充值钱包")
@@ -356,6 +358,7 @@ class WalletActivity : ComponentActivity() {
         ) { response, error ->
             runOnUiThread {
                 if (!canContinue(generation)) return@runOnUiThread
+                if (handleWaterExpiry(response)) return@runOnUiThread
                 if (response == null) {
                     showError("创建充值订单失败：${error ?: "网络错误"}")
                     return@runOnUiThread
@@ -375,6 +378,7 @@ class WalletActivity : ComponentActivity() {
         IlifeApi.payChannelsWithToken(appToken, orderId) { response, error ->
             runOnUiThread {
                 if (!canContinue(generation)) return@runOnUiThread
+                if (handleWaterExpiry(response)) return@runOnUiThread
                 val types = try {
                     requireNotNull(response) { error?.takeIf(String::isNotBlank) ?: "网络错误" }
                     WalletResponseParser.parsePaymentChannels(response)
@@ -399,6 +403,7 @@ class WalletActivity : ComponentActivity() {
         IlifeApi.prepayAlipayWithToken(appToken, orderId) { response, error ->
             runOnUiThread {
                 if (!canContinue(generation)) return@runOnUiThread
+                if (handleWaterExpiry(response)) return@runOnUiThread
                 if (response == null) {
                     showError("发起支付宝支付失败：${error ?: "网络错误"}")
                     return@runOnUiThread
@@ -443,7 +448,7 @@ class WalletActivity : ComponentActivity() {
         if (state.loading || state.exchangeInProgress) return
         val orderId = state.pendingRechargeOrderId ?: return
         val account = AccountStore.getCurrent(this) ?: return
-        if (!account.hasAppToken()) return
+        if (!LoginStatusStore.canUseWater(account)) { loadWallets(); return }
         if (walletAccountKey(account) != lastAccountKey) {
             loadWallets("账号已变化，请核对当前账号的充值记录")
             return
@@ -475,6 +480,7 @@ class WalletActivity : ComponentActivity() {
         IlifeApi.exchangeBillWithToken(appToken, orderId) { response, error ->
             runOnUiThread {
                 if (!canContinue(generation)) return@runOnUiThread
+                if (handleWaterExpiry(response)) return@runOnUiThread
                 val status = try {
                     requireNotNull(response) { "查询充值订单失败：${error ?: "网络错误"}" }
                     WalletResponseParser.rechargeStatus(response, orderId)
@@ -508,6 +514,14 @@ class WalletActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun handleWaterExpiry(response: org.json.JSONObject?): Boolean {
+        if (TokenValidity.from(response) != TokenValidity.EXPIRED) return false
+        val account = AccountStore.getCurrent(this) ?: return false
+        LoginStatusStore.record(account, true, TokenValidity.EXPIRED)
+        loadWallets()
+        return true
     }
 
     private fun showError(message: String) {
@@ -680,9 +694,9 @@ internal fun WalletScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    ArchiveNativeHeader(
+                    StarNativeHeader(
                         title = if (onOpenRecords != null) "钱包与账单" else if (showingExchange) "积分兑换" else "钱包充值",
-                        onBack = onBack, code = "ACCOUNT / WALLET",
+                        onBack = onBack,
                         modifier = Modifier.onSizeChanged { headerHeightPx = it.height },
                         detail = state.accountName
                     )

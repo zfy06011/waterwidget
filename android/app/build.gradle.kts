@@ -46,7 +46,7 @@ android {
         // 正式包名保持固定；仅显式构建的本地预览使用独立包名。
         minSdk = 33
         targetSdk = 35
-        versionCode = if (clientFixPreview) 34 else 32
+        versionCode = if (clientFixPreview) 35 else 32
         manifestPlaceholders["appLabel"] = if (clientFixPreview) "星域测试版" else "@string/app_name"
         buildConfigField("boolean", "ARCHIVE_UI", clientFixPreview.toString())
         versionName = "5.7.0"

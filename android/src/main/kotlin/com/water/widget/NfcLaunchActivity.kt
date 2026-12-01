@@ -16,16 +16,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import com.water.widget.ui.StarNativeHeader
 import com.water.widget.ui.WaterTheme
 
 /** System NFC dispatch and manually associated web links can only open the confirmation form. */
@@ -68,14 +67,17 @@ class NfcReaderActivity : ComponentActivity() {
         UI.applySystemBarAppearance(this, ThemeSettings.isDark(this))
         setContent {
             WaterTheme(mode = ThemeSettings.mode(this)) {
-                Surface(Modifier.fillMaxSize()) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Column(
                         modifier = Modifier.fillMaxSize().systemBarsPadding().padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Text("扫描 NFC 标签", style = MaterialTheme.typography.headlineSmall)
-                        Text(message)
-                        OutlinedButton(onClick = { finish() }) { Text("取消") }
+                        StarNativeHeader("扫描 NFC 标签", onBack = ::finish)
+                        Surface(shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.secondaryContainer) {
+                            Text(message, modifier = Modifier.padding(16.dp),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        }
                     }
                 }
             }

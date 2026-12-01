@@ -1,6 +1,6 @@
 package com.water.widget.campus
 
-import com.water.widget.ui.ArchiveNativeHeader
+import com.water.widget.ui.StarNativeHeader
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -67,7 +67,7 @@ fun OfficialLoginScreen(
             .padding(start = 20.dp, end = 20.dp, top = topPadding, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        ArchiveNativeHeader("校园账号登录", onBack, "CAMPUS / ACCOUNT")
+        StarNativeHeader("校园账号登录", onBack)
         Text(
             text = state.intro,
             fontSize = 13.sp,

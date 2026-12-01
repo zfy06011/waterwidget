@@ -29,20 +29,20 @@ data class WaterSemanticColors(
 )
 
 private val LightSemanticColors = WaterSemanticColors(
-    waterStrong = Color(0xFF252722),
+    waterStrong = Color(0xFF286B65),
     danger = Color(0xFFA23930),
     onDanger = Color.White,
-    surfaceRaised = Color(0xFFFDFCFA),
-    outlineSoft = Color(0xFFD8DBD5),
+    surfaceRaised = Color(0xFFEEF2EF),
+    outlineSoft = Color(0xFFD5DDD8),
     scrim = Color(0x990A1D22)
 )
 
 private val DarkSemanticColors = WaterSemanticColors(
-    waterStrong = Color(0xFFF2F2F2),
+    waterStrong = Color(0xFF84CDCC),
     danger = Color(0xFFFFB4AB),
     onDanger = Color(0xFF690005),
-    surfaceRaised = Color(0xFF2D2D2D),
-    outlineSoft = Color(0xFF3C3C3C),
+    surfaceRaised = Color(0xFF21353B),
+    outlineSoft = Color(0xFF38525A),
     scrim = Color(0xB300090C)
 )
 
@@ -58,16 +58,16 @@ object WaterThemeTokens {
 
 /** Consistent rounded geometry for cards, controls, sheets, and feature artwork. */
 object WaterShapeTokens {
-    val compact = RoundedCornerShape(3.dp)
-    val card = RoundedCornerShape(4.dp)
-    val prominent = RoundedCornerShape(6.dp)
+    val compact = RoundedCornerShape(10.dp)
+    val card = RoundedCornerShape(17.dp)
+    val prominent = RoundedCornerShape(20.dp)
 
     internal val material = Shapes(
-        extraSmall = RoundedCornerShape(3.dp),
+        extraSmall = compact,
         small = compact,
-        medium = card,
-        large = prominent,
-        extraLarge = RoundedCornerShape(8.dp)
+        medium = RoundedCornerShape(12.dp),
+        large = card,
+        extraLarge = prominent
     )
 }
 
@@ -139,7 +139,11 @@ private val DarkColors = darkColorScheme(
     scrim = DarkSemanticColors.scrim
 )
 
-private val StarLoginDay = LightColors.copy(
+private val StarDay = LightColors.copy(
+    surfaceContainerLowest = Color(0xFFFFFEFD), surfaceContainerLow = Color(0xFFF8F9F6),
+    surfaceContainer = Color(0xFFF2F5F1), surfaceContainerHighest = Color(0xFFE7EFEB),
+    tertiary = Color(0xFF795E39), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFF1E9DB), onTertiaryContainer = Color(0xFF523F25),
     background = Color(0xFFF7F6F3), surface = Color(0xFFFFFEFD),
     onBackground = Color(0xFF2B3035), onSurface = Color(0xFF2B3035),
     onSurfaceVariant = Color(0xFF565E63), surfaceVariant = Color(0xFFEEF2EF),
@@ -148,7 +152,11 @@ private val StarLoginDay = LightColors.copy(
     outline = Color(0xFF6C827E), outlineVariant = Color(0xFFD5DDD8)
 )
 
-private val StarLoginNight = DarkColors.copy(
+private val StarNight = DarkColors.copy(
+    surfaceContainerLowest = Color(0xFF0A1015), surfaceContainerLow = Color(0xFF111C23),
+    surfaceContainer = Color(0xFF182831), surfaceContainerHighest = Color(0xFF2B434A),
+    tertiary = Color(0xFFDEC092), onTertiary = Color(0xFF35280F),
+    tertiaryContainer = Color(0xFF433624), onTertiaryContainer = Color(0xFFF2DEBD),
     background = Color(0xFF0A1015), surface = Color(0xFF111C23),
     onBackground = Color(0xFFEDF1ED), onSurface = Color(0xFFEDF1ED),
     onSurfaceVariant = Color(0xFF9BAEB5), surfaceVariant = Color(0xFF1D2E35),
@@ -160,7 +168,7 @@ private val StarLoginNight = DarkColors.copy(
 @Composable
 fun WaterTheme(
     mode: AppThemeMode = AppThemeMode.SYSTEM,
-    starLogin: Boolean = false,
+    door: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val darkTheme = when (mode) {
@@ -196,12 +204,11 @@ fun WaterTheme(
         )
     }
     val semanticColors = if (darkTheme) DarkSemanticColors else LightSemanticColors
-    val colorScheme = when {
-        starLogin && darkTheme -> StarLoginNight
-        starLogin -> StarLoginDay
-        darkTheme -> DarkColors
-        else -> LightColors
-    }
+    val palette = if (darkTheme) StarNight else StarDay
+    val colorScheme = if (door) palette.copy(
+        primary = palette.tertiary, onPrimary = palette.onTertiary,
+        secondaryContainer = palette.tertiaryContainer, onSecondaryContainer = palette.onTertiaryContainer
+    ) else palette
 
     CompositionLocalProvider(
         LocalWaterSemanticColors provides semanticColors
@@ -209,12 +216,7 @@ fun WaterTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = archiveTypography,
-            shapes = if (starLogin) Shapes(
-                small = RoundedCornerShape(10.dp),
-                medium = RoundedCornerShape(12.dp),
-                large = RoundedCornerShape(17.dp),
-                extraLarge = RoundedCornerShape(20.dp)
-            ) else WaterShapeTokens.material,
+            shapes = WaterShapeTokens.material,
             content = content
         )
     }

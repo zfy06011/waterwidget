@@ -810,7 +810,12 @@ class _Bookmark extends StatelessWidget {
 }
 
 class PluginDirectory extends StatefulWidget {
-  const PluginDirectory({super.key, required this.model, this.onOpenPlugin, this.frame});
+  const PluginDirectory({
+    super.key,
+    required this.model,
+    this.onOpenPlugin,
+    this.frame,
+  });
   final CatalogController model;
   final ValueChanged<ShelfEntry>? onOpenPlugin;
   final Widget Function(BuildContext, List<Widget>)? frame;
@@ -823,7 +828,10 @@ class _DirectoryState extends State<PluginDirectory> {
   String search = '';
   final pending = <String>{};
 
-  Future<void> _runImport(CatalogController model, {bool github = false}) async {
+  Future<void> _runImport(
+    CatalogController model, {
+    bool github = false,
+  }) async {
     setState(() => importing = true);
     try {
       await _perform(context, () => _importPlugin(model, github: github));
@@ -832,7 +840,11 @@ class _DirectoryState extends State<PluginDirectory> {
     }
   }
 
-  void _showImportMessage(CatalogController model, String message, String? url) {
+  void _showImportMessage(
+    CatalogController model,
+    String message,
+    String? url,
+  ) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
@@ -847,7 +859,10 @@ class _DirectoryState extends State<PluginDirectory> {
     );
   }
 
-  Future<void> _importPlugin(CatalogController model, {required bool github}) async {
+  Future<void> _importPlugin(
+    CatalogController model, {
+    required bool github,
+  }) async {
     final result = await model.importFile(github: github);
     if (!mounted || result == null) return;
     final downloadUrl = result['downloadUrl'] as String?;
@@ -928,86 +943,96 @@ class _DirectoryState extends State<PluginDirectory> {
               b.id.toLowerCase().contains(search.toLowerCase()),
         );
         final children = <Widget>[
-            TextField(
-              onChanged: (v) => setState(() => search = v),
-              decoration: const InputDecoration(
-                prefixIcon: Icon(CupertinoIcons.search),
-                hintText: '搜索已登记插件',
-              ),
+          TextField(
+            onChanged: (v) => setState(() => search = v),
+            decoration: const InputDecoration(
+              prefixIcon: Icon(CupertinoIcons.search),
+              hintText: '搜索已登记插件',
             ),
-            const SizedBox(height: 16),
-            ContentPanel(
-              padding: EdgeInsets.zero,
-              child: Column(
-                children: [
-                  _ArchiveRow(
-                    icon: CupertinoIcons.folder,
-                    title: '本地导入',
-                    onTap: importing ? null : () => _runImport(model),
-                  ),
-                  _ArchiveRow(
-                    icon: CupertinoIcons.link,
-                    title: 'GitHub 导入',
-                    onTap: importing ? null : () => _runImport(model, github: true),
-                  ),
-                ],
-              ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.folder_open_outlined),
+                  title: const Text('本地导入'),
+                  subtitle: const Text('从设备选择 APK'),
+                  onTap: importing ? null : () => _runImport(model),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.link_outlined),
+                  title: const Text('GitHub 导入'),
+                  subtitle: const Text('从公开发行版选择 APK'),
+                  onTap: importing
+                      ? null
+                      : () => _runImport(model, github: true),
+                ),
+              ],
             ),
-            if (importing) const LinearProgressIndicator(),
-            const SizedBox(height: 22),
-            const ArchiveSection(title: '已登记插件'),
-            const SizedBox(height: 12),
-            if (model.catalogError != null)
-              TextButton(
-                onPressed: model.refreshExtensions,
-                child: Text('${model.catalogError} · 重试'),
-              ),
-            ContentPanel(
-              padding: EdgeInsets.zero,
-              child: Column(
-                children: [
-                  if (rows.isEmpty) const _ArchiveRow(title: '没有匹配的插件'),
-                  for (final b in rows)
-                    _ArchiveRow(
-                      title: b.title,
-                      detail: [
+          ),
+          if (importing) const LinearProgressIndicator(),
+          const SizedBox(height: 22),
+          Text('已登记插件', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 12),
+          if (model.catalogError != null)
+            TextButton(
+              onPressed: model.refreshExtensions,
+              child: Text('${model.catalogError} · 重试'),
+            ),
+          Card(
+            child: Column(
+              children: [
+                if (rows.isEmpty) const ListTile(title: Text('没有匹配的插件')),
+                for (final b in rows)
+                  ListTile(
+                    leading: Icon(
+                      b.id.startsWith('builtin.')
+                          ? Icons.auto_awesome_outlined
+                          : Icons.extension_outlined,
+                    ),
+                    title: Text(b.title),
+                    subtitle: Text(
+                      [
                         b.publisher,
                         if (b.versionName != null) 'v${b.versionName}',
                         b.status,
                       ].join(' · '),
-                      onTap: b.status == '待安装'
-                          ? null
-                          : widget.onOpenPlugin != null
-                          ? () => widget.onOpenPlugin!(b)
-                          : () => Navigator.of(context).push(
-                              _paperRoute<void>(
-                                context,
-                                (_) => _BookPage(model: model, id: b.id),
-                              ),
-                            ),
-                      trailing: b.id.startsWith('builtin.') ||
-                              b.status == '待安装' ||
-                              b.status == '未信任'
-                          ? null
-                          : Switch(
-                              value: b.enabled,
-                              onChanged: pending.contains(b.id)
-                                  ? null
-                                  : (value) async {
-                                      setState(() => pending.add(b.id));
-                                      await _perform(
-                                        context,
-                                        () => model.setEnabled(b.id, value),
-                                      );
-                                      if (mounted) {
-                                        setState(() => pending.remove(b.id));
-                                      }
-                                    },
-                            ),
                     ),
-                ],
-              ),
+                    onTap: b.status == '待安装'
+                        ? null
+                        : widget.onOpenPlugin != null
+                        ? () => widget.onOpenPlugin!(b)
+                        : () => Navigator.of(context).push(
+                            _paperRoute<void>(
+                              context,
+                              (_) => _BookPage(model: model, id: b.id),
+                            ),
+                          ),
+                    trailing:
+                        b.id.startsWith('builtin.') ||
+                            b.status == '待安装' ||
+                            b.status == '未信任'
+                        ? const Icon(Icons.chevron_right)
+                        : Switch(
+                            value: b.enabled,
+                            onChanged: pending.contains(b.id)
+                                ? null
+                                : (value) async {
+                                    setState(() => pending.add(b.id));
+                                    await _perform(
+                                      context,
+                                      () => model.setEnabled(b.id, value),
+                                    );
+                                    if (mounted) {
+                                      setState(() => pending.remove(b.id));
+                                    }
+                                  },
+                          ),
+                  ),
+              ],
             ),
+          ),
         ];
         return widget.frame?.call(context, children) ??
             _PageFrame(title: '插件管理', children: children);

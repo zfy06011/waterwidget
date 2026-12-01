@@ -1,6 +1,6 @@
 package com.water.widget
 
-import com.water.widget.ui.ArchiveNativeHeader
+import com.water.widget.ui.StarNativeHeader
 
 import android.content.Context
 import android.content.Intent
@@ -272,7 +272,7 @@ private fun DetailScreen(
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        ArchiveNativeHeader(deviceLabel, onBack, "DEVICE / DETAIL", detail = "设备详情") {
+        StarNativeHeader(deviceLabel, onBack, detail = "设备详情") {
             IconButton(onClick = onTogglePin) {
                 Icon(
                     if (pinned) Icons.Filled.Star else Icons.Outlined.StarBorder,

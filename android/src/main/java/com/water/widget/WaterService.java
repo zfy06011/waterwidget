@@ -67,7 +67,7 @@ public class WaterService extends Service {
     public static StartResult start(Context context, String did, int widgetId) {
         if (did == null || did.trim().isEmpty()) return StartResult.FAILED;
         Account account = AccountStore.getCurrent(context);
-        if (account == null || !account.hasAppToken()) return StartResult.FAILED;
+        if (account == null || !LoginStatusStore.canUseWater(account)) return StartResult.FAILED;
         long reservationId = NEXT_RESERVATION_ID.incrementAndGet();
         if (!ACTIVE_RESERVATION_ID.compareAndSet(0L, reservationId)) {
             return StartResult.ALREADY_RUNNING;
@@ -261,7 +261,13 @@ public class WaterService extends Service {
         current.baselineFrozen = true;
         current.monitoringStartedAt = System.currentTimeMillis() / 1_000L * 1_000L;
         current.earliestBillCreation = Math.max(current.earliestBillCreation, current.monitoringStartedAt);
-        WaterApi.startWithToken(current.billToken, current.did, current.uid, status ->
+        WaterApi.startWithToken(current.billToken, current.did, current.uid,
+                () -> onMain(() -> {
+                    Account account = AccountStore.get(this, current.accountKey);
+                    if (account != null && current.billToken.equals(account.appToken)) {
+                        LoginStatusStore.INSTANCE.record(account, true, TokenValidity.EXPIRED);
+                    }
+                }), status ->
                 onMain(() -> {
                     if (!isActive(current)) return;
                     STARTING_RESERVATION_ID.compareAndSet(current.reservationId, 0L);

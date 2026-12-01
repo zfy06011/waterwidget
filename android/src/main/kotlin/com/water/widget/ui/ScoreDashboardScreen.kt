@@ -86,7 +86,7 @@ fun ScoreDashboardScreen(
                         modifier = Modifier.onSizeChanged { headerHeightPx = it.height },
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        ArchiveNativeHeader("积分与消费记录", onBack, "ACCOUNT / LEDGER")
+                        StarNativeHeader("积分与消费记录", onBack)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             FilterChip(selected = !showingBills, onClick = { showingBills = false }, label = { Text("积分明细") })
                             FilterChip(selected = showingBills, onClick = { showingBills = true }, label = { Text("接水消费") })

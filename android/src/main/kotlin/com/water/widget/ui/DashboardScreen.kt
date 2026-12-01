@@ -254,7 +254,7 @@ fun DashboardScreen(
                         ) {
                             if (archiveSection == null) {
                                 DashboardTitle(DashboardTab.CONTROL.title, Modifier.onSizeChanged { controlHeaderHeightPx = it.height })
-                            } else ArchiveNativeHeader(archiveSection.heading, onArchiveBack)
+                            } else StarNativeHeader(archiveSection.heading, onArchiveBack)
                             Column(
                                 modifier = Modifier.offset(y = pullOffset),
                                 verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -298,7 +298,7 @@ fun DashboardScreen(
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         if (archiveSection == null) DashboardTitle(DashboardTab.TASK.title)
-                        else ArchiveNativeHeader(archiveSection.heading, onArchiveBack)
+                        else StarNativeHeader(archiveSection.heading, onArchiveBack)
                         TaskScreen(state = state.tasks, onRun = {
                             if (taskRiskConfirmed) onRunTasks() else showTaskRiskDialog = true
                         }, compactCopy = archiveSection == DashboardSection.TASKS)
@@ -342,7 +342,7 @@ fun DashboardScreen(
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         if (archiveSection == null) DashboardTitle(DashboardTab.MINE.title)
-                        else ArchiveNativeHeader(archiveSection.heading, onArchiveBack)
+                        else StarNativeHeader(archiveSection.heading, onArchiveBack)
                         MineTab(
                             state = state.summary,
                             onLogin = onLogin,

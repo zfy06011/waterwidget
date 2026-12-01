@@ -59,7 +59,7 @@ class LoginActivity : ComponentActivity() {
 
     private fun render() {
         setContent {
-            WaterTheme(mode = ThemeSettings.mode(this), starLogin = true) {
+            WaterTheme(mode = ThemeSettings.mode(this)) {
                 LoginScreen(
                     state = LoginUiStateFactory.from(
                         platform, captchaBitmap != null, smsSent, phone, graphCode, smsCode,
@@ -191,6 +191,7 @@ class LoginActivity : ComponentActivity() {
         else account.token = newToken
         if (TextUtils.isEmpty(account.uid)) account.uid = loginData.optString("uid")
         if (TextUtils.isEmpty(account.eid)) account.eid = loginData.optString("eid")
+        LoginStatusStore.authenticated(account, requestPlatform == LoginPlatform.APP)
         AccountStore.addOrUpdate(this, account)
         fetchUidAsync(requestPhone, newToken, requestPlatform)
         toast(

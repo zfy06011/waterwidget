@@ -14,8 +14,8 @@ import android.view.Window;
  */
 public final class UI {
 
-    private static final int LIGHT_SYSTEM_BAR = Color.rgb(244, 243, 239);
-    private static final int DARK_SYSTEM_BAR = Color.rgb(25, 25, 25);
+    private static final int LIGHT_SYSTEM_BAR = Color.rgb(247, 246, 243);
+    private static final int DARK_SYSTEM_BAR = Color.rgb(10, 16, 21);
 
     private UI() {}
 

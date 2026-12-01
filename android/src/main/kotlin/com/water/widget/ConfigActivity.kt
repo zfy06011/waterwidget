@@ -296,7 +296,10 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
         val account = AccountStore.getCurrent(this)
         return mapOf(
             "accountTitle" to summary.accountTitle, "accountSubtitle" to summary.accountSubtitle,
-            "hasAccount" to summary.hasAccount, "hasAppToken" to summary.hasAppToken,
+            "hasAccount" to summary.hasAccount,
+            "hasAppToken" to LoginStatusStore.canUseWater(account),
+            "waterLoginExpired" to (account != null && account.hasAppToken() &&
+                LoginStatusStore.status(account, true) == TokenValidity.EXPIRED),
             "accounts" to state.accounts.map { mapOf(
                 "id" to it.phone, "title" to it.title, "subtitle" to it.subtitle,
                 "detail" to it.tokenSummary, "selected" to it.isCurrent
@@ -359,10 +362,17 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
         }
     }
 
+    private fun openWaterLogin() {
+        val account = AccountStore.getCurrent(this)
+        startActivity(if (account != null && LoginStatusStore.status(account, true) == TokenValidity.EXPIRED)
+            LoginActivity.reloginIntent(this, account.phone, true)
+            else Intent(this, LoginActivity::class.java))
+    }
+
     internal fun starAction(action: String?, id: String?) {
         when (action) {
             "refresh" -> refreshHome()
-            "login" -> startActivity(Intent(this, LoginActivity::class.java))
+            "login" -> openWaterLogin()
             "accounts" -> startActivity(Intent(this, AccountsActivity::class.java))
             "selectAccount" -> switchAccount(requireNotNull(id))
             "addDevice" -> openAddDevice()
@@ -370,10 +380,14 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
             "selectDevice" -> selectControlCenterDevice(requireNotNull(id))
             "startWater" -> {
                 val device = viewModel.uiState.value.summary.devices.firstOrNull { it.isControlCenterDevice }
-                runWithNotificationPermission { startDevice(device?.id.orEmpty()) }
+                if (LoginStatusStore.canUseWater(AccountStore.getCurrent(this))) {
+                    runWithNotificationPermission { startDevice(device?.id.orEmpty()) }
+                } else openWaterLogin()
             }
             "stopWater" -> WaterControlState.state.value?.let { viewModel.stopDevice(it.deviceId) }
-            "wallet" -> startActivity(Intent(this, WalletActivity::class.java))
+            "wallet" -> if (LoginStatusStore.canUseWater(AccountStore.getCurrent(this))) {
+                startActivity(Intent(this, WalletActivity::class.java))
+            } else openWaterLogin()
             "records" -> startActivity(Intent(this, ScoreActivity::class.java))
             "waterEstimate", "autoTasks" -> showStarSetting(action)
             "tasks" -> runWithNotificationPermission(::runTasksInHome)
@@ -534,10 +548,11 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
             return
         }
         val (onMission, onLogs, onWallet) = scoreRefreshCallbacks(generation, account, onComplete)
-        val walletToken = account.appToken?.takeIf { it.isNotBlank() } ?: token
         IlifeApi.missionLstWithToken(token, !account.hasToken(), onMission)
         IlifeApi.scoreLstWithToken(token, !account.hasToken(), onLogs)
-        IlifeApi.walletOwnerWithToken(walletToken, onWallet)
+        if (LoginStatusStore.canUseWater(account)) {
+            IlifeApi.walletOwnerWithToken(account.appToken, onWallet)
+        } else onWallet.onResult(null, null)
     }
 
     private fun scoreRefreshCallbacks(
@@ -570,7 +585,7 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
                 viewModel.setCurrentScoreData(score = score)
             },
             callback(!account.hasToken(), checkLogin = false) { json -> viewModel.setCurrentScoreData(logs = json) },
-            callback(account.hasAppToken() || !account.hasToken(), checkLogin = account.hasAppToken()) { json ->
+            callback(useApp = true, checkLogin = account.hasAppToken()) { json ->
                 val balance = try {
                     json?.let { WalletResponseParser.dashboardBalance(it, account.eid) }
                 } catch (_: IllegalArgumentException) {
@@ -756,6 +771,11 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
             runOnUiThread {
                 if (destroyed) return@runOnUiThread
                 try {
+                    val current = AccountStore.getCurrent(this)
+                    if (generation == deviceSyncGeneration && useApp &&
+                        current != null && current.phone == account.phone && current.appToken == token &&
+                        TokenValidity.from(json) == TokenValidity.EXPIRED
+                    ) LoginStatusStore.record(current, true, TokenValidity.EXPIRED)
                     applyDeviceSyncResult(generation, account.phone, json, err, showFeedback)
                 } finally {
                     if (generation == deviceSyncGeneration) viewModel.setDeviceSyncing(false)
@@ -824,8 +844,8 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
             toast("请先登录")
             return false
         }
-        if (!account.hasAppToken()) {
-            toast("请用同一手机号再次短信登录，并选择用水登录")
+        if (!LoginStatusStore.canUseWater(account)) {
+            openWaterLogin()
             return false
         }
 

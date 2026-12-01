@@ -45,12 +45,19 @@ public class WaterApi {
             final String uid,
             final Callback cb
     ) {
+        startWithToken(appToken, did, uid, () -> {}, cb);
+    }
+
+    static void startWithToken(
+            String appToken, String did, String uid, Runnable onExpired, Callback cb
+    ) {
         IlifeApi.devStartWithToken(appToken, did, uid, new IlifeApi.TextCallback() {
             @Override
             public void onResult(String text, String err) {
                 if (text != null) {
                     cb.onResult("设备 " + text);
                 } else if ("TOKEN_EXPIRED".equals(err)) {
+                    onExpired.run();
                     cb.onResult("启动失败：用水登录未通过验证，请检查登录状态");
                 } else {
                     cb.onResult("启动失败：" + err);
@@ -71,6 +78,6 @@ public class WaterApi {
 
     public static boolean isConfigured(Context ctx) {
         Account a = AccountStore.getCurrent(ctx);
-        return a != null && a.hasAppToken() && a.hasDevices();
+        return LoginStatusStore.canUseWater(a) && a.hasDevices();
     }
 }
