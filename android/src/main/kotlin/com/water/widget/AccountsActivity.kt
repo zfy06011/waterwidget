@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.PersistableBundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -22,6 +21,7 @@ import com.water.widget.ui.AccountCardState
 import com.water.widget.ui.AccountsScreen
 import com.water.widget.ui.TextEntryDialog
 import com.water.widget.ui.WaterTheme
+import com.water.widget.ui.showStarNotice
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.delay
@@ -41,7 +41,9 @@ class AccountsActivity : ComponentActivity() {
         setContent {
             WaterTheme(mode = ThemeSettings.mode(this)) {
                 val login = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-                    if (it.resultCode == RESULT_OK) toast("登录已保存；同一手机号的两项状态会显示在同一账户中")
+                    if (it.resultCode == RESULT_OK) {
+                        toast(it.data?.getStringExtra(LoginActivity.EXTRA_NOTICE) ?: "登录已保存")
+                    }
                     refresh()
                 }
                 AccountsScreen(
@@ -312,8 +314,8 @@ class AccountsActivity : ComponentActivity() {
         toast("已复制敏感凭据")
     }
 
-    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-    private fun toastLong(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    private fun toast(message: String) = showStarNotice(this, message)
+    private fun toastLong(message: String) = showStarNotice(this, message, long = true)
 
     private sealed interface DialogState {
         data object AddToken : DialogState

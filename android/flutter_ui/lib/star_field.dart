@@ -116,6 +116,26 @@ class _StarFieldAppState extends State<StarFieldApp>
         fontSize: 22,
       ),
     ),
+    tooltipTheme: TooltipThemeData(
+      textStyle: TextStyle(color: palette.ink, fontSize: 13),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        border: Border.all(color: palette.line),
+        borderRadius: BorderRadius.circular(10),
+      ),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: palette.surface,
+      contentTextStyle: TextStyle(color: palette.ink, fontSize: 14),
+      actionTextColor: palette.ink,
+      elevation: 4,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: palette.line),
+      ),
+      insetPadding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+    ),
     cardTheme: CardThemeData(
       color: palette.surface,
       margin: EdgeInsets.zero,

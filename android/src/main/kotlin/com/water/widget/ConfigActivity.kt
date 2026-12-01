@@ -13,7 +13,6 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.Toast
 import android.widget.FrameLayout
 import androidx.fragment.app.FragmentActivity
 import com.water.widget.ble.DoorFailure
@@ -25,6 +24,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.runtime.remember
 import com.water.widget.ui.AutoTaskSettings
+import com.water.widget.ui.TaskRiskDialog
+import com.water.widget.ui.showStarNotice
 import com.water.widget.ui.WaterUsageSettingsDialog
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -49,6 +50,7 @@ import kotlinx.coroutines.launch
 class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
     companion object {
         const val EXTRA_OPEN_WATER_RECOVERY = "com.water.widget.EXTRA_OPEN_WATER_RECOVERY"
+        internal const val EXTRA_DEVICE_SAVED = "com.water.widget.EXTRA_DEVICE_SAVED"
 
         /** 首页门锁开关自身的轻量偏好，与饮水账号、门锁绑定完全隔离。 */
         private const val BLE_PREFS = "dorm_door_prompt"
@@ -104,7 +106,12 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
         if (result.resultCode == RESULT_OK) {
             viewModel.reloadAccounts()
             updateWidgets()
+            toast("设备已保存")
         }
+    }
+
+    private val login = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) result.data?.getStringExtra(LoginActivity.EXTRA_NOTICE)?.let(::toast)
     }
 
     private val pluginAccount = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -146,7 +153,7 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
                         onArchiveBack = ::finish,
                         state = state,
                         onStopDevice = viewModel::stopDevice,
-                        onLogin = { startActivity(Intent(this, LoginActivity::class.java)) },
+                        onLogin = ::openWaterLogin,
                         onAccounts = { startActivity(Intent(this, AccountsActivity::class.java)) },
                         themeMode = ThemeSettings.mode(this),
                         onThemeModeChange = { mode ->
@@ -209,6 +216,10 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
     }
 
     private fun consumeRecoveryIntent(intent: Intent) {
+        if (intent.getBooleanExtra(EXTRA_DEVICE_SAVED, false)) {
+            intent.removeExtra(EXTRA_DEVICE_SAVED)
+            toast("设备已保存")
+        }
         val openedForRecovery = intent.getBooleanExtra(EXTRA_OPEN_WATER_RECOVERY, false)
         if (openedForRecovery) {
             intent.removeExtra(EXTRA_OPEN_WATER_RECOVERY)
@@ -349,14 +360,20 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
         content.addView(overlay, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         overlay.setContent {
             WaterTheme(mode = ThemeSettings.mode(this)) {
-                if (setting == "autoTasks") {
-                    AutoTaskSettings(onDismiss = close)
-                } else {
-                    val estimate = remember { WaterUsageSettings.read(this) }
-                    WaterUsageSettingsDialog(estimate, onSave = {
-                        WaterUsageSettings.save(this, it)
+                when (setting) {
+                    "autoTasks" -> AutoTaskSettings(onDismiss = close)
+                    "taskRisk" -> TaskRiskDialog(onDismiss = close, onConfirm = {
+                        TaskRiskConsent.confirm(this)
                         close()
-                    }, onDismiss = close)
+                        runWithNotificationPermission(::runTasksInHome)
+                    })
+                    "waterEstimate" -> {
+                        val estimate = remember { WaterUsageSettings.read(this) }
+                        WaterUsageSettingsDialog(estimate, onSave = {
+                            WaterUsageSettings.save(this, it)
+                            close()
+                        }, onDismiss = close)
+                    }
                 }
             }
         }
@@ -364,7 +381,7 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
 
     private fun openWaterLogin() {
         val account = AccountStore.getCurrent(this)
-        startActivity(if (account != null && LoginStatusStore.status(account, true) == TokenValidity.EXPIRED)
+        login.launch(if (account != null && LoginStatusStore.status(account, true) == TokenValidity.EXPIRED)
             LoginActivity.reloginIntent(this, account.phone, true)
             else Intent(this, LoginActivity::class.java))
     }
@@ -390,7 +407,10 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
             } else openWaterLogin()
             "records" -> startActivity(Intent(this, ScoreActivity::class.java))
             "waterEstimate", "autoTasks" -> showStarSetting(action)
-            "tasks" -> runWithNotificationPermission(::runTasksInHome)
+            "tasks" -> {
+                if (TaskRiskConsent.isConfirmed(this)) runWithNotificationPermission(::runTasksInHome)
+                else showStarSetting("taskRisk")
+            }
             "doorBinding" -> startActivity(com.water.widget.campus.OfficialLoginActivity.intent(this))
             "doorPermission" -> requestDoorPermissions()
             "doorBluetooth" -> requestEnableBluetooth()
@@ -411,7 +431,8 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
                 true
             }
             TaskForegroundService.StartResult.RISK_NOT_CONFIRMED -> {
-                toast("请先进入积分任务页，阅读风险提示并确认")
+                if (starFragment != null) showStarSetting("taskRisk")
+                else toast("请先进入积分任务页，阅读风险提示并确认")
                 false
             }
             TaskForegroundService.StartResult.NO_ACCOUNTS -> {
@@ -876,6 +897,6 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
     }
 
     private fun toast(message: String) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        showStarNotice(this, message)
     }
 }

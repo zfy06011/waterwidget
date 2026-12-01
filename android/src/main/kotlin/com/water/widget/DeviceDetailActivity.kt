@@ -7,7 +7,6 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -49,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.water.widget.ui.WaterShapeTokens
 import com.water.widget.ui.WaterTheme
+import com.water.widget.ui.showStarNotice
 
 /**
  * 设备详情页。
@@ -240,7 +240,7 @@ class DeviceDetailActivity : ComponentActivity() {
         AccountStore.addOrUpdateKeepingCurrent(this, account)
         noteText = account.deviceNote(did)
         showNoteEditor = false
-        Toast.makeText(this, if (noteText.isBlank()) "已清除备注" else "备注已保存", Toast.LENGTH_SHORT).show()
+        showStarNotice(this, if (noteText.isBlank()) "已清除备注" else "备注已保存")
     }
 }
 

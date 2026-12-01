@@ -11,6 +11,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -18,10 +19,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 
 @Composable
-internal fun TaskRiskDialog(onConfirm: () -> Unit) {
+internal fun TaskRiskDialog(onDismiss: (() -> Unit)? = null, onConfirm: () -> Unit) {
     AlertDialog(
-        onDismissRequest = {},
-        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        onDismissRequest = { onDismiss?.invoke() },
+        properties = DialogProperties(dismissOnBackPress = onDismiss != null, dismissOnClickOutside = false),
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
         icon = { Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
         title = { Text("积分任务风险提示", fontWeight = FontWeight.Bold) },
         text = {
@@ -38,7 +41,12 @@ internal fun TaskRiskDialog(onConfirm: () -> Unit) {
                 Text("本应用为非官方第三方工具，与官方平台无关联。任务是否成功、积分是否发放及账号处理结果均由官方平台决定。开发者不保证收益、积分到账或账号不受限制，也不承诺恢复积分或解除风控。请自行评估风险并自愿使用，因使用本功能产生的相关风险及损失由使用者自行承担；依法不得免除或限制的责任不受本提示影响。")
             }
         },
-        confirmButton = { Button(onClick = onConfirm) { Text("我已阅读并确认") } },
+        dismissButton = if (onDismiss == null) null else {
+            { TextButton(onClick = onDismiss) { Text("暂不运行") } }
+        },
+        confirmButton = {
+            Button(onClick = onConfirm) { Text(if (onDismiss == null) "我已阅读并确认" else "已阅读，确认运行") }
+        },
         shape = WaterShapeTokens.prominent
     )
 }

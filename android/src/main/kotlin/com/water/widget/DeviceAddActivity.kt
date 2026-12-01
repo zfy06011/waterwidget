@@ -9,7 +9,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -58,6 +57,7 @@ import io.github.g00fy2.quickie.ScanCustomCode
 import io.github.g00fy2.quickie.config.BarcodeFormat
 import io.github.g00fy2.quickie.config.ScannerConfig
 import com.water.widget.ui.WaterTheme
+import com.water.widget.ui.showStarNotice
 import com.water.widget.ui.WaterShapeTokens
 
 class DeviceAddActivity : ComponentActivity() {
@@ -99,18 +99,18 @@ class DeviceAddActivity : ComponentActivity() {
         }
         account.selectDevice(normalized)
         AccountStore.updateCurrent(this, account)
-        toast("设备已保存")
         setResult(RESULT_OK)
         if (initialNfcDeviceId != null) {
             startActivity(
                 Intent(this, ConfigActivity::class.java)
+                    .putExtra(ConfigActivity.EXTRA_DEVICE_SAVED, true)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             )
         }
         finish()
     }
 
-    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    private fun toast(message: String) = showStarNotice(this, message)
 
     companion object {
         private const val EXTRA_INITIAL_NFC_DEVICE_ID = "initial_nfc_device_id"
@@ -163,21 +163,21 @@ internal fun DeviceAddScreen(
                 if (normalized.isNotBlank()) {
                     deviceId = normalized
                 } else {
-                    Toast.makeText(context, "二维码中未找到有效设备编号", Toast.LENGTH_LONG).show()
+                    showStarNotice(context, "二维码中未找到有效设备编号", long = true)
                 }
             }
 
-            is QRResult.QRError -> Toast.makeText(
+            is QRResult.QRError -> showStarNotice(
                 context,
                 "扫码失败：${result.exception.localizedMessage ?: "请调整距离和屏幕亮度后重试"}",
-                Toast.LENGTH_LONG
-            ).show()
+                long = true
+            )
 
-            QRResult.QRMissingPermission -> Toast.makeText(
+            QRResult.QRMissingPermission -> showStarNotice(
                 context,
                 "需要相机权限才能扫码，可改为手动输入设备编号",
-                Toast.LENGTH_LONG
-            ).show()
+                long = true
+            )
 
             QRResult.QRUserCanceled -> Unit
         }
@@ -186,7 +186,7 @@ internal fun DeviceAddScreen(
         if (granted) {
             scanner.launch(scannerConfig())
         } else {
-            Toast.makeText(context, "需要相机权限才能扫码，可改为手动输入设备编号", Toast.LENGTH_LONG).show()
+            showStarNotice(context, "需要相机权限才能扫码，可改为手动输入设备编号", long = true)
         }
     }
 

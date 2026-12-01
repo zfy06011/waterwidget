@@ -165,6 +165,8 @@ private val StarNight = DarkColors.copy(
     outline = Color(0xFF829C9E), outlineVariant = Color(0xFF38525A)
 )
 
+internal fun starColors(dark: Boolean) = if (dark) StarNight else StarDay
+
 @Composable
 fun WaterTheme(
     mode: AppThemeMode = AppThemeMode.SYSTEM,
@@ -204,7 +206,7 @@ fun WaterTheme(
         )
     }
     val semanticColors = if (darkTheme) DarkSemanticColors else LightSemanticColors
-    val palette = if (darkTheme) StarNight else StarDay
+    val palette = starColors(darkTheme)
     val colorScheme = if (door) palette.copy(
         primary = palette.tertiary, onPrimary = palette.onTertiary,
         secondaryContainer = palette.tertiaryContainer, onSecondaryContainer = palette.onTertiaryContainer

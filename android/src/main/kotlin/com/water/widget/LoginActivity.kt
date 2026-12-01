@@ -1,11 +1,11 @@
 package com.water.widget
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.text.TextUtils
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
@@ -15,6 +15,7 @@ import com.water.widget.ui.LoginPlatform
 import com.water.widget.ui.LoginScreen
 import com.water.widget.ui.LoginUiStateFactory
 import com.water.widget.ui.WaterTheme
+import com.water.widget.ui.showStarNotice
 import org.json.JSONObject
 
 /**
@@ -48,6 +49,7 @@ class LoginActivity : ComponentActivity() {
     }
 
     companion object {
+        internal const val EXTRA_NOTICE = "waterwidget.login.notice"
         private const val EXTRA_PHONE = "login_phone"
         private const val EXTRA_APP = "login_app"
 
@@ -194,14 +196,12 @@ class LoginActivity : ComponentActivity() {
         LoginStatusStore.authenticated(account, requestPlatform == LoginPlatform.APP)
         AccountStore.addOrUpdate(this, account)
         fetchUidAsync(requestPhone, newToken, requestPlatform)
-        toast(
-            when {
-                requestPlatform == LoginPlatform.SCORE -> "积分登录已完成（小程序通道）"
-                account.hasToken() -> "用水与积分登录均已完成"
-                else -> "用水登录已完成；需要小程序侧积分任务时再补「积分登录」"
-            }
-        )
-        setResult(Activity.RESULT_OK)
+        val notice = when {
+            requestPlatform == LoginPlatform.SCORE -> "积分登录已完成"
+            account.hasToken() -> "用水与积分登录均已完成"
+            else -> "用水登录已完成。如需小程序积分任务，可继续完成积分登录。"
+        }
+        setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_NOTICE, notice))
         finish()
     }
 
@@ -218,6 +218,6 @@ class LoginActivity : ComponentActivity() {
     }
 
     private fun toast(message: String) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        showStarNotice(this, message)
     }
 }
