@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.water.widget.wplug.WplugOfficial
 import java.time.LocalTime
 import java.time.ZonedDateTime
 
@@ -34,7 +35,7 @@ object AutoTasks {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         alarms.cancel(pending)
-        if (!enabled(context) || !permitted(context)) return
+        if (!WplugOfficial.enabled(context, WplugOfficial.WATER) || !enabled(context) || !permitted(context)) return
         alarms.setExactAndAllowWhileIdle(
             AlarmManager.RTC_WAKEUP,
             nextAutoTaskTime(ZonedDateTime.now(), time(context)).toInstant().toEpochMilli(),
@@ -47,7 +48,9 @@ class AutoTaskReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         AutoTasks.schedule(context)
         // 开机、升级和时间变更只恢复计划，不立即执行任务。
-        if (intent.action != AutoTasks.ACTION_RUN || !AutoTasks.enabled(context)) return
+        if (intent.action != AutoTasks.ACTION_RUN || !AutoTasks.enabled(context) ||
+            !WplugOfficial.enabled(context, WplugOfficial.WATER)
+        ) return
         val result = TaskForegroundService.start(context)
         val message = when (result) {
             TaskForegroundService.StartResult.RISK_NOT_CONFIRMED -> "请先进入积分任务页，阅读风险提示并确认"

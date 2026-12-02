@@ -33,9 +33,6 @@
     <queries>
         <package android:name="com.eg.android.AlipayGphone" />
         <!-- 插件宿主需要能发现实现了插件 Binder 服务的第三方包。 -->
-        <intent>
-            <action android:name="com.water.widget.plugin.ACTION_PLUGIN" />
-        </intent>
     </queries>
 
     <application
@@ -46,6 +43,11 @@
         android:usesCleartextTraffic="false"
         android:enableOnBackInvokedCallback="true"
         android:theme="@style/AppTheme">
+
+        <service
+            android:name=".wplug.runtime.WplugSandboxService"
+            android:exported="false"
+            android:isolatedProcess="true" />
 
         <receiver android:name=".AutoTaskReceiver" android:exported="false">
             <intent-filter>

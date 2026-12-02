@@ -37,6 +37,7 @@ class CatalogController extends ChangeNotifier {
   Set<String> migratedCards = {};
   final starCards = <String, List<ArchiveFeature>>{};
   final starCardErrors = <String, String>{};
+  final pluginSessions = <String, bool>{};
   final _loadingStars = <String, Object>{};
   bool _starPreferencesLoaded = false;
 
@@ -215,6 +216,7 @@ class CatalogController extends ChangeNotifier {
 
   Future<void> setEnabled(String id, bool value) async {
     await channel.invokeMethod<void>('enable', {'id': id, 'value': value});
+    if (!value) pluginSessions.remove(id);
     await refreshExtensions();
   }
 
@@ -228,6 +230,7 @@ class CatalogController extends ChangeNotifier {
       'capability': capability,
       'granted': granted,
     });
+    if (!granted) pluginSessions.remove(id);
     await refreshExtensions();
   }
 
@@ -242,29 +245,89 @@ class CatalogController extends ChangeNotifier {
     ];
   }
 
-  Future<Map<String, Object?>?> importFile({bool github = false}) async {
+  Future<Map<String, Object?>?> importFile({
+    String? url,
+    String? updateId,
+  }) async {
     final result = await channel.invokeMapMethod<Object?, Object?>(
-      github ? 'importGitHub' : 'import',
+      url == null ? 'import' : 'importGitHub',
+      url == null ? null : {'url': url, 'updateId': ?updateId},
     );
-    await refreshExtensions();
     return result?.map((key, value) => MapEntry(key.toString(), value));
   }
 
-  Future<void> openPluginDownload(String url) =>
-      channel.invokeMethod<void>('openPluginDownload', {'url': url});
+  Future<Map<String, Object?>?> updatePlugin(String id) async {
+    final result = await channel.invokeMapMethod<String, Object?>(
+      'wplug.update',
+      {'id': id},
+    );
+    return result;
+  }
 
-  Future<void> cancelPluginTrust() => channel.invokeMethod<void>('cancelTrust');
+  Future<void> cancelPluginTrust(String token) =>
+      channel.invokeMethod<void>('cancelTrust', {'token': token});
 
-  Future<String?> confirmPluginTrust(
-    String packageName,
-    List<String> signers,
-  ) async {
+  Future<String?> confirmPluginTrust(String token, List<String> grants) async {
     final message = await channel.invokeMethod<String>('trust', {
-      'packageName': packageName,
-      'signers': signers,
+      'token': token,
+      'grants': grants,
     });
+    _invalidatePluginCards();
     await refreshExtensions();
     return message;
+  }
+
+  Future<void> removePlugin(String id) async {
+    await channel.invokeMethod<void>('wplug.remove', {'id': id});
+    _invalidatePluginCards(id);
+    pluginSessions.remove(id);
+    await refreshExtensions();
+  }
+
+  Future<void> rollbackPlugin(String id) async {
+    await channel.invokeMethod<void>('wplug.rollback', {'id': id});
+    _invalidatePluginCards(id);
+    pluginSessions.remove(id);
+    await refreshExtensions();
+  }
+
+  void _invalidatePluginCards([String? id]) {
+    if (id == null) {
+      _loadingStars.clear();
+      starCards.clear();
+      starCardErrors.clear();
+      pluginSessions.clear();
+    } else {
+      _loadingStars.remove(id);
+      starCards.remove(id);
+      starCardErrors.remove(id);
+    }
+  }
+
+  Future<Map<String, Object?>> pluginPage(
+    String id,
+    String page, {
+    String? action,
+    Map<String, String> fields = const {},
+  }) async {
+    final result = await channel.invokeMapMethod<String, Object?>(
+      'wplug.page',
+      {
+        'id': id,
+        'page': page,
+        'action': ?action,
+        if (fields.isNotEmpty) 'fields': fields,
+      },
+    );
+    if (result == null) {
+      throw PlatformException(code: 'wplug_page', message: '插件未提供页面');
+    }
+    final session = result['signedIn'];
+    if (_alive && session is bool && pluginSessions[id] != session) {
+      pluginSessions[id] = session;
+      notifyListeners();
+    }
+    return result;
   }
 
   Future<void> nativePage(String id) =>
@@ -296,9 +359,12 @@ class CatalogController extends ChangeNotifier {
     if (!expanded.remove(id)) expanded.add(id);
     notifyListeners();
     await _saveStarPreferences();
+    final entry = book(id);
     if (expanded.contains(id) &&
-        book(id)?.enabled == true &&
-        !id.startsWith('builtin.')) {
+        entry != null &&
+        entry.enabled &&
+        !entry.wplug &&
+        !entry.usesOfficialTheme) {
       await ensureStarCards(id);
     }
   }
@@ -366,6 +432,10 @@ class CatalogController extends ChangeNotifier {
 
   Future<void> openPluginLogin(String id) async {
     await channel.invokeMethod<void>('pluginLogin', {'id': id});
+    await refreshPluginCards(id);
+  }
+
+  Future<void> refreshPluginCards(String id) async {
     if (!_alive || book(id)?.enabled != true) return;
     // A lookup still running under the old account must not restore its cards.
     _loadingStars.remove(id);

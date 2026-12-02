@@ -210,8 +210,6 @@ fun DashboardScreen(
     val controlHeaderHeight = with(LocalDensity.current) { controlHeaderHeightPx.toDp() }
     var showAccountSwitcher by rememberSaveable { mutableStateOf(false) }
     var showAppearanceSettings by rememberSaveable { mutableStateOf(false) }
-    val appContext = context.applicationContext
-    val registry = pluginRegistry ?: remember(appContext) { PluginRegistry(appContext) }
     // 分页器可能在控制页已经绘制后才恢复到其它页；插件卡片的发现与取卡必须等首屏核心渲染完成，
     // 避免第三方 APK 拖慢首屏导航。
     var hasRenderedCore by rememberSaveable { mutableStateOf(false) }
@@ -222,7 +220,7 @@ fun DashboardScreen(
         coreRendered.await()
         hasRenderedCore = true
     }
-    val plugins = rememberDashboardPlugins(registry, coreRendered)
+    val plugins = pluginRegistry?.let { rememberDashboardPlugins(it, coreRendered) }
 
     Box(modifier = modifier.fillMaxSize().background(colors.background)) {
         HorizontalPager(
@@ -316,16 +314,10 @@ fun DashboardScreen(
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         DashboardTitle(DashboardTab.PLUGIN.title)
-                        if (context.packageName == "com.water.widget.clientfix") {
-                            OutlinedButton(onClick = {
-                                context.startActivity(
-                                    android.content.Intent(android.content.Intent.ACTION_MAIN, null, context, com.water.widget.ConfigActivity::class.java)
-                                )
-                            }) {
-                                Text("插件星域")
-                            }
-                        }
-                        PluginPage(plugins)
+                        OutlinedButton(onClick = {
+                            context.startActivity(android.content.Intent(context, com.water.widget.ConfigActivity::class.java))
+                        }) { Text("插件星域") }
+                        if (plugins != null) PluginPage(plugins)
                         Spacer(Modifier.height(8.dp))
                     }
                 }

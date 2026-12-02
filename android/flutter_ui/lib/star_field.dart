@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert' show utf8;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:qr/qr.dart';
 
 import 'archive/archive_entry.dart';
 import 'archive_app.dart' show PluginDirectory;
@@ -13,6 +15,7 @@ import 'catalog_controller.dart';
 import 'star_field_motion.dart';
 
 part 'star_field_services.dart';
+part 'wplug_page.dart';
 part 'star_field_trace.dart';
 part 'star_field_dock.dart';
 part 'star_field_transitions.dart';
@@ -407,8 +410,43 @@ class _StarShellState extends State<_StarShell>
     );
   }
 
+  Future<void> _openWplugPage(
+    ShelfEntry plugin,
+    String id, {
+    GlobalKey? source,
+  }) async {
+    final navigator = _navigator.currentState;
+    if (navigator == null ||
+        navigator.userGestureInProgress ||
+        model.book(plugin.id)?.enabled != true) {
+      return;
+    }
+    final heading = GlobalKey();
+    final shared = _flightAnchorVisible(source, _navigator);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await navigator.push<void>(
+      StarPageRoute(
+        builder: (_) => _WplugPage(
+          host: this,
+          plugin: plugin,
+          id: id,
+          heading: heading,
+          source: source,
+        ),
+        still: _still || !_foreground,
+        enterMillis: shared ? 260 : 240,
+        canFly: shared
+            ? () =>
+                  _flightAnchorVisible(source, _navigator) &&
+                  _flightAnchorVisible(heading, _navigator)
+            : null,
+      ),
+    );
+  }
+
   void _scheduleCards(ShelfEntry plugin) {
-    if (plugin.id.startsWith('builtin.') ||
+    if (plugin.wplug ||
+        plugin.usesOfficialTheme ||
         model.watched == plugin.id ||
         model.starCards.containsKey(plugin.id) ||
         model.starCardErrors.containsKey(plugin.id) ||
@@ -424,12 +462,14 @@ class _StarShellState extends State<_StarShell>
   }
 
   List<ArchiveFeature> features(ShelfEntry book) =>
-      book.id.startsWith('builtin.')
+      book.wplug || book.usesOfficialTheme
       ? book.features
       : model.starCards[book.id] ?? const [];
 
   void _feature(ShelfEntry book, ArchiveFeature feature, {GlobalKey? source}) {
-    if (book.id.startsWith('builtin.')) {
+    if (book.wplug) {
+      unawaited(_openWplugPage(book, feature.id, source: source));
+    } else if (book.usesOfficialTheme) {
       _openService(feature.id, source: source);
     } else {
       unawaited(_openPlugin(book, card: feature.id));
@@ -726,7 +766,7 @@ class _StarLibrary extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            '${plugins.length} 个插件 · 7 项内置功能',
+                            '${plugins.length} 个插件',
                             style: TextStyle(
                               fontSize: 11,
                               color: StarPalette.of(context).muted,
@@ -837,7 +877,9 @@ class _SearchResults extends StatelessWidget {
       }
       for (final feature in host.features(book)) {
         final builtin = book.id.startsWith('builtin.');
-        final title = _titles[feature.id] ?? feature.title;
+        final title = book.usesOfficialTheme
+            ? _titles[feature.id] ?? feature.title
+            : feature.title;
         if ([
           title,
           feature.title,
@@ -1016,12 +1058,15 @@ class _StarCardState extends State<_StarCard>
   ) {
     final palette = StarPalette.of(context);
     final error = host.model.starCardErrors[book.id];
-    final builtIn = book.id.startsWith('builtin.');
+    final builtIn = book.usesOfficialTheme;
+    final pages = builtIn || book.wplug;
     final buttons = [
       for (var i = 0; i < quick.length; i++)
         _OrbitButton(
-          id: book.id.startsWith('builtin.') ? quick[i].id : null,
-          title: _titles[quick[i].id] ?? quick[i].title,
+          id: builtIn ? quick[i].id : null,
+          title: builtIn
+              ? _titles[quick[i].id] ?? quick[i].title
+              : quick[i].title,
           heading: _anchors.featureTitle(i),
           tint: tint,
           pin: _anchors.feature(i),
@@ -1067,7 +1112,7 @@ class _StarCardState extends State<_StarCard>
             ),
             child: Text('$error · 重试'),
           )
-        else if (!builtIn && !host.model.starCards.containsKey(book.id))
+        else if (!pages && !host.model.starCards.containsKey(book.id))
           const Padding(
             padding: EdgeInsets.all(12),
             child: LinearProgressIndicator(minHeight: 2),
@@ -1097,7 +1142,7 @@ class _StarCardState extends State<_StarCard>
                   child: Text(
                     features.isEmpty
                         ? '查看全部 ↗'
-                        : '查看全部 ${features.length} 项${builtIn ? '功能' : '卡片'} ↗',
+                        : '查看全部 ${features.length} 项${pages ? '功能' : '卡片'} ↗',
                   ),
                 ),
               ],
@@ -1326,7 +1371,10 @@ class _PluginStarPageState extends State<_PluginStarPage> {
   void initState() {
     super.initState();
     host._scene.guides.add(this);
-    if (!widget.id.startsWith('builtin.')) unawaited(model.watch(widget.id));
+    final book = model.book(widget.id);
+    if (book != null && !book.wplug && !book.usesOfficialTheme) {
+      unawaited(model.watch(widget.id));
+    }
   }
 
   @override
@@ -1344,7 +1392,7 @@ class _PluginStarPageState extends State<_PluginStarPage> {
       if (book == null) {
         return const StarPage(title: '插件', children: [Text('插件暂不可用')]);
       }
-      final builtin = book.id.startsWith('builtin.');
+      final builtin = book.usesOfficialTheme;
       final features = host.features(book);
       final error =
           model.starCardErrors[book.id] ??
@@ -1391,20 +1439,24 @@ class _PluginStarPageState extends State<_PluginStarPage> {
                   detail: true,
                   spread: const AlwaysStoppedAnimation<double>(1),
                 ),
-                if (builtin && features.isNotEmpty) ...[
+                if (book.enabled && builtin && features.isNotEmpty) ...[
                   _RouteArrival(
                     start: .38,
                     child: _featureRow(book, features.first, 0, primary: true),
                   ),
                   const SizedBox(height: 18),
                 ],
-                if (features.length > (builtin ? 1 : 0)) ...[
+                if (book.enabled && features.length > (builtin ? 1 : 0)) ...[
                   _RouteArrival(
                     start: .43,
                     child: Padding(
                       padding: const EdgeInsets.only(left: 33, bottom: 7),
                       child: Text(
-                        builtin ? '更多功能' : '插件卡片',
+                        builtin
+                            ? '更多功能'
+                            : book.wplug
+                            ? '插件功能'
+                            : '插件卡片',
                         style: _heading(context, 16),
                       ),
                     ),
@@ -1415,7 +1467,10 @@ class _PluginStarPageState extends State<_PluginStarPage> {
                       child: _featureRow(book, features[i], i),
                     ),
                 ],
-                if (builtin || book.enabled && book.hasLogin) ...[
+                if (book.enabled &&
+                    (book.wplug
+                        ? book.loginPage != null
+                        : builtin || book.hasLogin)) ...[
                   const SizedBox(height: 18),
                   _RouteArrival(
                     start: .50,
@@ -1430,12 +1485,12 @@ class _PluginStarPageState extends State<_PluginStarPage> {
               ],
             ),
           ),
-          if (!builtin && !book.enabled)
+          if (!book.enabled)
             const Padding(
               padding: EdgeInsets.all(12),
-              child: Text('在管理插件中完成信任并启用此插件'),
+              child: Text('在插件管理中启用此插件'),
             ),
-          if (!builtin && book.enabled) ...[
+          if (!book.wplug && !builtin && book.enabled) ...[
             if (error != null)
               TextButton(
                 onPressed: () => unawaited(
@@ -1450,8 +1505,9 @@ class _PluginStarPageState extends State<_PluginStarPage> {
               )
             else if (features.isEmpty)
               const Padding(padding: EdgeInsets.all(14), child: Text('插件暂无卡片')),
-            _PluginPermissions(host: host, book: book),
           ],
+          if (book.wplug || book.enabled)
+            _PluginPermissions(host: host, book: book),
         ],
       );
     },
@@ -1473,6 +1529,30 @@ class _PluginStarPageState extends State<_PluginStarPage> {
   );
 
   Widget _pluginAccount(ShelfEntry book) {
+    if (book.wplug) {
+      final signedIn = model.pluginSessions[book.id];
+      final login = book.loginPage;
+      if (login == null) return const SizedBox.shrink();
+      final label = switch ((book.official, book.id)) {
+        (true, 'builtin.water') =>
+          host.state['hasAppToken'] == true
+              ? '管理用水账户'
+              : host.state['waterLoginExpired'] == true
+              ? '重新登录用水账户'
+              : '用水登录',
+        (true, 'builtin.door') =>
+          _map(host.state['door'])['bound'] == true ? '管理门锁绑定' : '登录并绑定门锁',
+        _ => signedIn == true ? '管理插件账户' : '登录此插件',
+      };
+      return _Surface(
+        child: _Row(
+          title: label,
+          subtitle: book.title,
+          icon: Icons.key_outlined,
+          onTap: () => unawaited(host._openWplugPage(book, login)),
+        ),
+      );
+    }
     final (String label, String status, VoidCallback open) = switch (book.id) {
       'builtin.water' => (
         host.state['hasAppToken'] == true
@@ -1518,11 +1598,13 @@ class _PluginStarPageState extends State<_PluginStarPage> {
   }) {
     final palette = StarPalette.of(context);
     final tint = palette.tint(book.id);
-    final label = _titles[feature.id] ?? feature.title;
+    final label = book.usesOfficialTheme
+        ? _titles[feature.id] ?? feature.title
+        : feature.title;
     final active = model.shortcuts.contains(
       CatalogController.keyFor(book.id, feature.id),
     );
-    final builtin = book.id.startsWith('builtin.');
+    final opensPage = book.usesOfficialTheme || book.wplug;
     return _pinnedRow(
       _anchors.feature(index),
       tint,
@@ -1546,9 +1628,10 @@ class _PluginStarPageState extends State<_PluginStarPage> {
           children: [
             Expanded(
               child: InkWell(
-                onTap: builtin
-                    ? () => host._openService(
-                        feature.id,
+                onTap: opensPage
+                    ? () => host._feature(
+                        book,
+                        feature,
                         source: _anchors.featureTitle(index),
                       )
                     : null,
@@ -1563,7 +1646,9 @@ class _PluginStarPageState extends State<_PluginStarPage> {
                     child: Row(
                       children: [
                         _FeatureFlightIcon(
-                          anchor: builtin ? _anchors.featureTitle(index) : null,
+                          anchor: opensPage
+                              ? _anchors.featureTitle(index)
+                              : null,
                           child: Container(
                             width: 32,
                             height: 32,
@@ -1572,7 +1657,10 @@ class _PluginStarPageState extends State<_PluginStarPage> {
                               borderRadius: BorderRadius.circular(9),
                             ),
                             child: Icon(
-                              _icons[feature.id] ?? Icons.notes_outlined,
+                              (book.usesOfficialTheme
+                                      ? _icons[feature.id]
+                                      : null) ??
+                                  Icons.notes_outlined,
                               color: tint,
                               size: 19,
                             ),
@@ -1591,7 +1679,7 @@ class _PluginStarPageState extends State<_PluginStarPage> {
                                     fontSize: 10,
                                   ),
                                 ),
-                              if (builtin)
+                              if (opensPage)
                                 _RouteTitle(
                                   key: _anchors.featureTitle(index),
                                   tag: (
@@ -1713,7 +1801,11 @@ class _PluginPermissions extends StatelessWidget {
           children: [
             for (final capability in book.capabilities)
               SwitchListTile(
-                title: Text(capability.title),
+                title: Text(
+                  capability.required
+                      ? '${capability.title}（必需）'
+                      : capability.title,
+                ),
                 subtitle: Text(capability.description),
                 value: capability.granted,
                 onChanged: capability.grantable
@@ -1753,35 +1845,44 @@ class StarPage extends StatelessWidget {
     super.key,
     this.title = '',
     this.heading,
+    this.onRefresh,
     required this.children,
   });
   final String title;
   final Widget? heading;
+  final RefreshCallback? onRefresh;
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    child: _StarColumn(
-      children: [
-        const SizedBox(height: 14),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed: () => Navigator.of(context).maybePop(),
-            icon: const Icon(Icons.arrow_back, size: 16),
-            label: const Text('返回'),
+  Widget build(BuildContext context) {
+    final refresh = onRefresh;
+    final page = SingleChildScrollView(
+      physics: refresh == null ? null : const AlwaysScrollableScrollPhysics(),
+      child: _StarColumn(
+        children: [
+          const SizedBox(height: 14),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Icons.arrow_back, size: 16),
+              label: const Text('返回'),
+            ),
           ),
-        ),
-        if (heading != null || title.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          heading ?? Text(title, style: _heading(context, 30)),
-          const SizedBox(height: 16),
+          if (heading != null || title.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            heading ?? Text(title, style: _heading(context, 30)),
+            const SizedBox(height: 16),
+          ],
+          ...children,
+          const SizedBox(height: 24),
         ],
-        ...children,
-        const SizedBox(height: 24),
-      ],
-    ),
-  );
+      ),
+    );
+    return refresh == null
+        ? page
+        : RefreshIndicator(onRefresh: refresh, child: page);
+  }
 }
 
 TextStyle _heading(BuildContext context, double size) => TextStyle(

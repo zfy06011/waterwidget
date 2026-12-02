@@ -15,6 +15,7 @@ void main() {
       'Liquid Glass Easy': 'assets/licenses/Liquid-Glass-Easy.txt',
       'IBM Plex Mono': 'assets/fonts/OFL-IBM-Plex-Mono.txt',
       'Source Han Serif CN': 'assets/fonts/OFL-SourceHanSerif.txt',
+      'QuickJS-NG': 'assets/licenses/QuickJS-NG.txt',
     }.entries) {
       yield LicenseEntryWithLineBreaks([
         entry.key,

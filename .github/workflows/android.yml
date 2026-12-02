@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   validate:
-    name: Validate Android, Flutter and plugin APKs
+    name: Validate Android, Flutter and plugin packages
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
 
@@ -36,7 +36,7 @@ jobs:
 
       - name: Install Android SDK packages
         run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
           sdkmanager "platforms;android-37.0"
 
       - name: Set up Gradle
@@ -75,11 +75,11 @@ jobs:
         run: bash ./gradlew -PclientFixPreview=true :app:assembleRelease --no-daemon --stacktrace
         working-directory: android
 
-      - name: Build water plugin APK and tests
-        run: gradle -p plugins/water testDebugUnitTest assembleDebug --no-daemon --stacktrace
-
-      - name: Build door plugin APK and tests
-        run: gradle -p plugins/door testDebugUnitTest assembleDebug --no-daemon --stacktrace
+      - name: Check sample plugin packaging
+        run: |
+          python -m pip install cryptography
+          python tools/wplug.py keygen "$RUNNER_TEMP/sample-publisher.pem"
+          python tools/wplug.py pack plugins/wplug/example "$RUNNER_TEMP/sample-publisher.pem" "$RUNNER_TEMP/campus-example.wplug"
 
       - name: Upload validation reports and APKs
         if: always()
@@ -91,12 +91,7 @@ jobs:
             android/app/build/test-results/**
             android/app/build/outputs/apk/debug/*.apk
             android/app/build/outputs/apk/release/*.apk
-            plugins/water/app/build/reports/**
-            plugins/water/app/build/test-results/**
-            plugins/water/app/build/outputs/apk/debug/*.apk
-            plugins/door/app/build/reports/**
-            plugins/door/app/build/test-results/**
-            plugins/door/app/build/outputs/apk/debug/*.apk
+            ${{ runner.temp }}/campus-example.wplug
           if-no-files-found: ignore
 
   release:
@@ -121,7 +116,7 @@ jobs:
 
       - name: Install Android SDK packages
         run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
           sdkmanager "platforms;android-37.0"
 
       - name: Set up Gradle
@@ -188,6 +183,7 @@ jobs:
 
       - name: Build signed release APK
         env:
+          WPLUG_OFFICIAL_FINGERPRINT: ${{ vars.WPLUG_OFFICIAL_FINGERPRINT }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}

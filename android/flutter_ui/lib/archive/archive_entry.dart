@@ -13,6 +13,11 @@ class ShelfEntry {
     this.category,
     this.declaredProtocol,
     this.hasLogin = false,
+    this.loginPage,
+    this.wplug = false,
+    this.official = false,
+    this.hasRollback = false,
+    this.sourceUrl,
     this.capabilities = const [],
   });
 
@@ -27,6 +32,11 @@ class ShelfEntry {
   final String? category;
   final int? declaredProtocol;
   final bool hasLogin;
+  final String? loginPage;
+  final bool wplug, official, hasRollback;
+  final String? sourceUrl;
+  bool get usesOfficialTheme =>
+      id.startsWith('builtin.') && (!wplug || official);
   final List<ArchiveCapability> capabilities;
 
   factory ShelfEntry.fromMap(Map<Object?, Object?> data) => ShelfEntry(
@@ -40,6 +50,11 @@ class ShelfEntry {
     category: data['category'] as String?,
     declaredProtocol: data['declaredProtocol'] as int?,
     hasLogin: data['hasLogin'] == true,
+    loginPage: data['loginPage'] as String?,
+    wplug: data['wplug'] == true,
+    official: data['official'] == true,
+    hasRollback: data['hasRollback'] == true,
+    sourceUrl: data['sourceUrl'] as String?,
     capabilities: [
       for (final item in data['capabilities'] as List? ?? const [])
         ArchiveCapability.fromMap(item as Map<Object?, Object?>),
@@ -74,6 +89,7 @@ class ArchiveCapability {
     required this.risk,
     required this.granted,
     required this.grantable,
+    this.required = false,
   });
 
   final String id;
@@ -82,6 +98,7 @@ class ArchiveCapability {
   final String risk;
   final bool granted;
   final bool grantable;
+  final bool required;
 
   factory ArchiveCapability.fromMap(Map<Object?, Object?> data) =>
       ArchiveCapability(
@@ -91,5 +108,6 @@ class ArchiveCapability {
         risk: data['risk'] as String? ?? '未知',
         granted: data['granted'] as bool? ?? false,
         grantable: data['grantable'] as bool? ?? false,
+        required: data['required'] == true,
       );
 }

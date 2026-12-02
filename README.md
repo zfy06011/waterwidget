@@ -1,12 +1,12 @@
 # WaterWidget
 
-Android 校园服务客户端。普通版和星域测试版共用 Flutter 插件星域。慧生活提供取水、设备、钱包与账单、积分任务和账户管理，宿舍门禁提供开门及操作回执。已启用的第三方插件出现在星域中。通过插件列表上方的「添加插件」可从本地或 GitHub 导入。
+Android 校园服务客户端。普通版和星域测试版共用 Flutter 星域。慧生活和宿舍门禁通过官方签名插件包提供。第三方插件由作者独立发布，从星域「添加插件」导入公开 GitHub 发行版或本地签名 `.wplug` 后，在应用内启用。
 
 ## 界面
 
 每颗星卡独立展开，可设置两个快捷功能。界面支持深浅主题、减少动效、省电及三档背景粒子强度。安装适用 Android 13（API 33）及以上、arm64-v8a。
 
-当前星域分支对应 R7。预览包使用 `com.water.widget.clientfix`，版本码 38。普通版使用 `com.water.widget`。[界面预览与验收](docs/STAR_FIELD.md)
+免安装插件测试包使用 `com.water.widget.clientfix`，版本码 40。普通版使用 `com.water.widget`。[界面预览与验收](docs/STAR_FIELD.md)
 
 ## 工程结构
 

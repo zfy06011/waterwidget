@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "builtin.water",
+  "name": "慧生活",
+  "version": "1.0.0",
+  "description": "饮水设备、钱包账单、积分和账号",
+  "category": "water",
+  "capabilities": [{"id": "official.water", "required": true}],
+  "pages": [
+    {"id": "water.start", "title": "立即取水", "description": "启动或停止当前饮水设备"},
+    {"id": "water.devices", "title": "我的设备", "description": "添加和管理饮水设备"},
+    {"id": "water.wallet", "title": "钱包与账单", "description": "查看余额、消费记录和充值"},
+    {"id": "water.tasks", "title": "积分任务", "description": "每日任务与执行结果"},
+    {"id": "water.account", "title": "账户管理", "description": "登录、切换账号与验证"}
+  ]
+}

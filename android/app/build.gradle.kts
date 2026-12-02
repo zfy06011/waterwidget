@@ -31,6 +31,10 @@ val miniSignSalt = secretsProps.getProperty("MINI_SIGN_SALT", "")
 val apiCid = secretsProps.getProperty("API_CID", "")
 
 val clientFixPreview = providers.gradleProperty("clientFixPreview").orNull == "true"
+val officialPluginFingerprint = providers.environmentVariable("WPLUG_OFFICIAL_FINGERPRINT").orElse("").get()
+require(officialPluginFingerprint.isEmpty() || Regex("[0-9a-f]{64}").matches(officialPluginFingerprint)) {
+    "WPLUG_OFFICIAL_FINGERPRINT must be a lowercase SHA-256 fingerprint"
+}
 
 android {
     namespace = "com.water.widget"
@@ -46,9 +50,10 @@ android {
         // 正式包名保持固定；仅显式构建的本地预览使用独立包名。
         minSdk = 33
         targetSdk = 35
-        versionCode = if (clientFixPreview) 38 else 32
+        versionCode = if (clientFixPreview) 40 else 33
         manifestPlaceholders["appLabel"] = if (clientFixPreview) "星域测试版" else "@string/app_name"
         buildConfigField("boolean", "ARCHIVE_UI", clientFixPreview.toString())
+        buildConfigField("String", "WPLUG_OFFICIAL_FINGERPRINT", "\"$officialPluginFingerprint\"")
         versionName = "5.7.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -67,6 +72,13 @@ android {
         // 面向现代安卓真机分发；移除 32 位 ARM 与 x86 系列原生库以缩减 bundled ML Kit 扫码库体积。
         ndk {
             abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("../src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
         }
     }
 
@@ -152,6 +164,8 @@ kotlin {
 
 dependencies {
     implementation(project(":flutter"))
+    implementation("org.bouncycastle:bcprov-jdk18on:1.84")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.fragment:fragment:1.7.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 

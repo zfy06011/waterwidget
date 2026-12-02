@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider;
 import android.content.Context;
 import android.content.Intent;
 import android.widget.RemoteViews;
+import com.water.widget.wplug.WplugOfficial;
 
 /**
  * 桌面小部件 Provider。
@@ -32,6 +33,7 @@ public class WaterWidgetProvider extends AppWidgetProvider {
         if (ACTION_START.equals(action)
                 || LEGACY_ACTION_HOT.equals(action)
                 || LEGACY_ACTION_COLD.equals(action)) {
+            if (!WplugOfficial.enabled(context, WplugOfficial.WATER)) return;
             String did = intent.getStringExtra(EXTRA_DID);
             int widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,
                     AppWidgetManager.INVALID_APPWIDGET_ID);
@@ -55,7 +57,8 @@ public class WaterWidgetProvider extends AppWidgetProvider {
     }
 
     static RemoteViews buildViews(Context context, int widgetId, String status) {
-        boolean configured = WaterApi.isConfigured(context);
+        boolean enabled = WplugOfficial.enabled(context, WplugOfficial.WATER);
+        boolean configured = enabled && WaterApi.isConfigured(context);
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_water);
 
         if (!configured) {
@@ -66,7 +69,7 @@ public class WaterWidgetProvider extends AppWidgetProvider {
             views.setOnClickPendingIntent(android.R.id.background, pi);
             views.setOnClickPendingIntent(R.id.btn_start, pi);
             views.setTextViewText(R.id.btn_start, "点击设置");
-            views.setTextViewText(R.id.widget_status, "未配置 · 点击设置");
+            views.setTextViewText(R.id.widget_status, enabled ? "未配置 · 点击设置" : "请导入并启用慧生活");
         } else {
             String did = WaterApi.getDid(context);
             views.setTextViewText(R.id.btn_start, "启动设备");

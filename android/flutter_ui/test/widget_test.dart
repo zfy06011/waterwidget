@@ -115,6 +115,7 @@ class HostFixture {
                 'publisher': 'ext.demo',
                 'status': externalEnabled ? '已启用' : '已停用',
                 'enabled': externalEnabled,
+                'wplug': true,
                 'code': 'EXT',
                 if (includeCapabilities)
                   'capabilities': [
@@ -438,6 +439,11 @@ void main() {
       await tap(t, find.text('本地导入'));
       expect(host.imports, 1);
       await tap(t, find.text('GitHub 导入'));
+      await t.enterText(
+        find.widgetWithText(TextField, 'GitHub 链接'),
+        'https://github.com/example/campus-calendar',
+      );
+      await tap(t, find.text('继续'));
       expect(host.githubImports, 1);
     },
   );

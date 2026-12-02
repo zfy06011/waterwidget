@@ -4,52 +4,43 @@ import android.app.Activity.RESULT_OK
 import android.content.Context
 import android.content.Intent
 import com.water.widget.AccountStore
-import com.water.widget.PendingRechargeOrders
-import com.water.widget.AccountsActivity
 import com.water.widget.AppThemeMode
 import com.water.widget.BuildConfig
 import com.water.widget.ConfigActivity
+import com.water.widget.PendingRechargeOrders
 import com.water.widget.ThemeSettings
-import com.water.widget.WalletActivity
 import com.water.widget.WaterControlState
-import com.water.widget.builtin.builtinPlugins
+import com.water.widget.WalletActivity
+import com.water.widget.AccountsActivity
 import com.water.widget.builtin.migrateBuiltinFavorites
-import com.water.widget.plugin.PluginDescriptor
-import com.water.widget.plugin.PluginImportResult
-import com.water.widget.plugin.PluginRegistry
-import com.water.widget.plugin.PluginResult
-import com.water.widget.plugin.SelectedFileTarget
-import com.water.widget.plugin.SelectedPluginFile
-import com.water.widget.plugin.PluginCallException
-import kotlinx.coroutines.withContext
-import com.water.widget.ui.description
+import com.water.widget.plugin.GitHubPluginSource
 import com.water.widget.ui.DashboardSection
-import com.water.widget.ui.chooseGitHubPlugin
-import com.water.widget.ui.openGitHubPluginDownload
+import com.water.widget.wplug.WplugHost
+import com.water.widget.wplug.WplugImport
+import com.water.widget.wplug.WplugOfficial
+import com.water.widget.wplug.WplugRecord
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
 internal class StarFieldBridge(private val activity: ConfigActivity, engine: FlutterEngine) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val registry by lazy { PluginRegistry(activity.applicationContext) }
+    private val registry by lazy { WplugOfficial.store(activity) }
+    private val host by lazy { WplugHost(activity.applicationContext, registry) }
     private val prefs by lazy { activity.getSharedPreferences("waterwidget_archive_ui", Context.MODE_PRIVATE) }
     private var channel: MethodChannel? = null
-    private var watch: Job? = null
     private var importReply: MethodChannel.Result? = null
-    private var importingApk = false
-    private var fileReply: Pair<SelectedFileTarget, MethodChannel.Result>? = null
-    private var choosingFile = false
-    private var pluginLogin: CompletableDeferred<Unit>? = null
+    private var importing = false
 
     init {
         channel = MethodChannel(engine.dartExecutor.binaryMessenger, "waterwidget/archive").also {
@@ -63,38 +54,12 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "starSnapshot" -> result.success(activity.starSnapshot())
-            "starCards" -> async(result) {
-                val id = call.argument<String>("id") ?: error("缺少插件标识")
-                require(registry.installedPlugins().any { it.packageName == id && it.enabled && it.trusted }) {
-                    "请启用并信任插件"
-                }
-                when (val cards = registry.fetchCards(id)) {
-                    is PluginResult.Success -> cards.cards.map {
-                        mapOf("id" to it.id, "title" to it.title, "description" to it.body)
-                    }
-                    is PluginResult.Failure -> error(cards.reason.description())
-                }
-            }
-            "pluginLogin" -> async(result) {
-                val id = requireNotNull(call.argument<String>("id"))
-                check(pluginLogin == null) { "已有插件登录页打开" }
-                val returned = CompletableDeferred<Unit>()
-                pluginLogin = returned
-                try {
-                    val target = registry.installedPlugins().find { it.packageName == id }?.loginActivity
-                        ?: error("此插件未启用或未提供登录页")
-                    activity.openPluginLogin(
-                        Intent(PluginDescriptor.LOGIN_ACTION).setClassName(id, target)
-                            .addCategory(Intent.CATEGORY_DEFAULT)
-                    )
-                    returned.await()
-                } finally {
-                    pluginLogin = null
-                }
-                null
-            }
+            "starCards" -> async(result) { io { cards(requireEnabled(call.id()).record) } }
             "starAction" -> async(result) {
-                activity.starAction(call.argument<String>("action"), call.argument<String>("id"))
+                val action = call.argument<String>("action")
+                val official = if (action in doorActions) WplugOfficial.DOOR else WplugOfficial.WATER
+                if (action != "stopWater") io { check(WplugOfficial.enabled(activity, official)) { "请先导入并启用官方插件" } }
+                activity.starAction(action, call.argument<String>("id"))
                 null
             }
             "starPreferences" -> {
@@ -120,12 +85,7 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
                 val account = AccountStore.getCurrent(activity)
                 val pending = PendingRechargeOrders.read(activity, account?.phone.orEmpty()) != null
                 result.success(mapOf(
-                    "books" to builtinPlugins().mapIndexed { index, plugin ->
-                        mapOf("id" to plugin.id, "title" to plugin.title.removeSuffix("（内置）"),
-                            "publisher" to (if (plugin.id == "builtin.water") "慧生活798" else "校园服务"),
-                            "status" to "已内置", "code" to "WW-0000${index + 1}",
-                            "features" to plugin.cards.map { mapOf("id" to it.id, "title" to it.title, "description" to it.body) })
-                    },
+                    "books" to emptyList<Any>(),
                     "favorites" to favorites, "pendingRecharge" to pending,
                     "starShortcuts" to readStarList("starShortcuts"),
                     "starExpanded" to readStarList("starExpanded"),
@@ -138,44 +98,14 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
                     "water" to (WaterControlState.state.value != null), "version" to BuildConfig.VERSION_NAME
                 ))
             }
-            "catalog" -> async(result) {
-                registry.listedPlugins().map { plugin ->
-                    val descriptor = plugin.descriptor
-                    mapOf("id" to plugin.packageName,
-                        "title" to (descriptor?.title ?: plugin.packageName),
-                        "publisher" to plugin.packageName,
-                        "versionName" to descriptor?.versionName,
-                        "versionCode" to descriptor?.versionCode,
-                        "category" to descriptor?.category,
-                        "declaredProtocol" to descriptor?.declaredProtocol,
-                        "hasLogin" to (plugin.loginActivity != null),
-                        "capabilities" to plugin.capabilities.map { capability ->
-                            mapOf(
-                                "id" to capability.id,
-                                "title" to capability.title,
-                                "description" to capability.description,
-                                "risk" to capability.risk,
-                                "granted" to capability.granted,
-                                "grantable" to capability.grantable
-                            )
-                        },
-                        "status" to when {
-                            !plugin.installed -> "待安装"
-                            !plugin.trusted -> "未信任"
-                            plugin.enabled -> "已启用"
-                            else -> "已停用"
-                        },
-                        "enabled" to (plugin.enabled && plugin.installed && plugin.trusted), "code" to "EXT")
-                }
-            }
+            "catalog" -> async(result) { io { registry.list().map(::catalog) } }
             "favorites" -> {
                 val ids = migrateBuiltinFavorites(call.argument<List<String>>("ids").orEmpty())
                 prefs.edit().putString("favorites", JSONArray(ids).toString()).apply()
                 result.success(null)
             }
             "theme" -> {
-                val mode = AppThemeMode.fromStorage(call.argument("value"))
-                ThemeSettings.setMode(activity, mode)
+                ThemeSettings.setMode(activity, AppThemeMode.fromStorage(call.argument("value")))
                 result.success(null)
             }
             "motion" -> {
@@ -183,132 +113,186 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
                 result.success(null)
             }
             "enable" -> async(result) {
-                val id = call.argument<String>("id") ?: error("缺少插件标识")
-                require(registry.installedPlugins().any { it.packageName == id && it.trusted }) {
-                    "请先安装插件，并导入 APK 确认签名信任"
-                }
-                registry.setEnabled(id, call.argument<Boolean>("value") == true)
+                val id = call.id()
+                io { registry.setEnabled(id, call.argument<Boolean>("value") == true) }
+                systemChanged(id)
                 null
             }
-            "cancelTrust" -> {
-                registry.cancelPendingTrust()
-                result.success(null)
+            "cancelTrust" -> async(result) {
+                call.argument<String>("token")?.let { token -> io { registry.cancel(token) } }
+                null
             }
             "setCapability" -> async(result) {
-                val packageName = call.argument<String>("id") ?: error("缺少插件标识")
-                val capability = call.argument<String>("capability") ?: error("缺少能力标识")
+                val id = call.id()
+                val capability = requireNotNull(call.argument<String>("capability"))
                 val granted = call.argument<Boolean>("granted") == true
-                registry.setCapabilityGranted(packageName, capability, granted)
+                io {
+                    synchronized(registry) {
+                        val current = registry.list().firstOrNull { it.manifest.id == id } ?: error("插件未导入")
+                        val grants = if (granted) current.grants + capability else current.grants - capability
+                        registry.setGrants(id, grants)
+                        if (!granted && capability in setOf("auth.session", "auth.daomeng")) host.clearSessions(id)
+                    }
+                }
+                systemChanged(id)
                 null
             }
             "trust" -> async(result) {
-                val packageName = call.argument<String>("packageName") ?: error("缺少插件包名")
-                val signers = call.argument<List<String>>("signers")?.toSet().orEmpty()
-                registry.confirmPluginTrust(packageName, signers)
-                "已信任并登记插件，请通过系统安装后启用"
-            }
-            "watch" -> {
-                watch?.cancel()
-                val id = call.argument<String>("id")
-                if (id != null) watch = scope.launch {
-                    try {
-                        registry.observeEnabledCards(CompletableDeferred(Unit), packageName = id).collect { update ->
-                            val payload = when (val cards = update.result) {
-                                is PluginResult.Success -> mapOf("features" to cards.cards.map {
-                                    mapOf("id" to it.id, "title" to it.title, "description" to it.body)
-                                })
-                                is PluginResult.Failure -> mapOf("error" to cards.reason.description())
-                            }
-                            channel?.invokeMethod("cards", payload + ("id" to id))
-                        }
-                    } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { channel?.invokeMethod("cards", mapOf("id" to id, "error" to "无法读取插件内容")) }
+                val token = requireNotNull(call.argument<String>("token")) { "确认已失效，请重新选择插件" }
+                try {
+                    host.validateCandidate(token)
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    io { registry.cancel(token) }
+                    throw IllegalArgumentException("插件入口校验失败，原版本可继续使用", error)
                 }
-                result.success(null)
+                val record = io { registry.confirm(token, call.argument<List<String>>("grants").orEmpty().toSet()) }
+                systemChanged(record.manifest.id)
+                if (record.enabled) "已启用 ${record.manifest.name}" else "已保存 ${record.manifest.name}"
             }
-            "open" -> {
-                val id = call.argument<String>("id")
-                val screen = when (id) {
+            "watch" -> result.success(null)
+            "wplug.page" -> async(result) {
+                host.render(call.id(), requireNotNull(call.argument<String>("page")),
+                    call.argument<String>("action"), call.argument<Map<String, String>>("fields").orEmpty())
+            }
+            "open" -> async(result) {
+                val route = call.id()
+                val owner = if (route.startsWith("door.")) WplugOfficial.DOOR else WplugOfficial.WATER
+                io {
+                    require(WplugOfficial.ownsRoute(owner, route) && WplugOfficial.enabled(activity, owner)) {
+                        "请先启用对应的官方插件"
+                    }
+                }
+                val screen = when (route) {
                     "water.start" -> section(DashboardSection.WATER)
                     "water.devices" -> section(DashboardSection.DEVICES)
                     "water.tasks" -> section(DashboardSection.TASKS)
                     "water.wallet" -> Intent(activity, WalletActivity::class.java)
-                    "door.open", "door.battery", "door.binding" -> section(DashboardSection.DOOR)
+                    "water.account" -> Intent(activity, AccountsActivity::class.java)
+                    "door.open" -> section(DashboardSection.DOOR)
                     "door.history" -> section(DashboardSection.HISTORY)
-                    "water.account", "account" -> Intent(activity, AccountsActivity::class.java)
-                    else -> null
+                    else -> error("当前版本没有此入口")
                 }
-                if (screen == null) result.error("destination", "当前版本没有此入口", null)
-                else {
-                    try { activity.startActivity(screen); result.success(null) }
-                    catch (_: android.content.ActivityNotFoundException) { result.error("destination", "此页面暂不可用", null) }
-                }
+                activity.startActivity(screen)
+                null
             }
-            "selectPluginFile" -> {
-                if (choosingFile || importReply != null || importingApk) {
-                    result.error("busy", "已有文件选择操作", null)
-                    return
-                }
-                val id = call.argument<String>("id")
-                if (id == null) {
-                    result.error("plugin", "缺少插件标识", null)
-                    return
-                }
-                choosingFile = true
-                scope.launch {
-                    try {
-                        val target = registry.selectedFileTarget(id)
-                            ?: throw SecurityException("请先启用插件，并确认其支持文件协议及已授权")
-                        fileReply = target to result
-                        activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                            addCategory(Intent.CATEGORY_OPENABLE)
-                            type = "*/*"
-                        }, 7614)
-                    } catch (e: CancellationException) { throw e }
-                    catch (e: Exception) {
-                        fileReply = null
-                        choosingFile = false
-                        result.error("plugin_file", e.localizedMessage ?: "无法选择文件", null)
+            "import" -> openFilePicker(result)
+            "importGitHub" -> runImport(result) {
+                fromGitHub(requireNotNull(call.argument<String>("url")), call.argument("updateId"))
+            }
+            "wplug.update" -> runImport(result) {
+                val current = io { registry.list().firstOrNull { it.manifest.id == call.id() } }
+                    ?: error("插件未导入")
+                val source = current.sourceUrl?.let(GitHubPluginSource::parseWplug)
+                    ?: error("请选取该插件的新 .wplug 文件")
+                fromGitHub("https://github.com/${source.owner}/${source.repository}", current.manifest.id)
+            }
+            "wplug.rollback" -> async(result) {
+                val id = call.id()
+                io { registry.rollback(id) }
+                systemChanged(id)
+                null
+            }
+            "wplug.remove" -> async(result) {
+                val id = call.id()
+                io {
+                    synchronized(registry) {
+                        registry.remove(id)
+                        host.clearSessions(id)
+                        host.clearLocalData(id)
                     }
                 }
-            }
-            "import" -> {
-                if (importReply != null || choosingFile || importingApk) {
-                    result.error("busy", "已有文件选择操作", null)
-                    return
-                }
-                importReply = result
-                try {
-                    activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "application/vnd.android.package-archive"
-                    }, 7613)
-                } catch (_: android.content.ActivityNotFoundException) {
-                    importReply = null
-                    result.error("picker", "设备没有可用的文件选择器", null)
-                }
-            }
-            "importGitHub" -> {
-                if (importReply != null || choosingFile || importingApk) {
-                    result.error("busy", "已有文件选择操作", null)
-                    return
-                }
-                runApkImport(result) {
-                    val asset = chooseGitHubPlugin(activity) ?: return@runApkImport null
-                    importResult(registry.importGitHubPlugin(activity, asset), asset.url.toString())
-                }
-            }
-            "openPluginDownload" -> async(result) {
-                val link = call.argument<String>("url") ?: error("缺少 GitHub 下载链接")
-                check(openGitHubPluginDownload(activity, link)) { "无法打开 GitHub 下载链接" }
+                systemChanged(id)
                 null
             }
             else -> result.notImplemented()
         }
     }
 
+    private fun MethodCall.id(): String = requireNotNull(argument<String>("id")) { "缺少插件标识" }
+
+    private fun requireEnabled(id: String) = registry.loadEnabled(id) ?: error("请先启用插件")
+
+    private fun cards(record: WplugRecord) = record.manifest.pages
+        .filter { it.id != record.manifest.loginPage && it.id != "detail" }
+        .map { mapOf("id" to it.id, "title" to it.title, "description" to it.description) }
+
+    private fun catalog(record: WplugRecord): Map<String, Any?> {
+        val manifest = record.manifest
+        return mapOf(
+            "id" to manifest.id, "title" to manifest.name, "publisher" to if (manifest.official) "WaterWidget" else manifest.id,
+            "status" to if (record.enabled) "已启用" else "已停用", "enabled" to record.enabled,
+            "wplug" to true, "official" to manifest.official, "versionName" to manifest.version,
+            "category" to manifest.category, "hasLogin" to (manifest.loginPage != null), "loginPage" to manifest.loginPage,
+            "hasRollback" to record.hasRollback, "sourceUrl" to record.sourceUrl, "code" to "EXT",
+            "features" to cards(record), "capabilities" to capabilities(record.manifest, record.grants)
+        )
+    }
+
+    private fun capabilities(manifest: com.water.widget.wplug.WplugManifest, grants: Set<String>) = manifest.capabilities.map {
+        val title = when (it.id) {
+            "net.https" -> "联网访问"
+            "auth.session" -> "插件登录与会话"
+            "auth.daomeng" -> "到梦空间扫码登录"
+            "storage.local" -> "插件本地存储"
+            "official.water" -> "慧生活原生功能"
+            "official.door" -> "宿舍门禁原生功能"
+            else -> it.id
+        }
+        val detail = when (it.id) {
+            "net.https" -> manifest.domains.joinToString("、")
+            "auth.session" -> manifest.auth?.domain.orEmpty()
+            else -> title
+        }
+        mapOf("id" to it.id, "title" to title, "description" to detail,
+            "risk" to if (it.id.startsWith("official.")) "高" else "普通", "required" to it.required,
+            "granted" to (it.id in grants), "grantable" to true)
+    }
+
+    private fun preview(import: WplugImport): Map<String, Any?> {
+        val manifest = import.manifest
+        return mapOf(
+            "status" to "needsTrust", "token" to import.token, "packageName" to manifest.id,
+            "name" to manifest.name, "signers" to listOf(manifest.fingerprint), "versionName" to manifest.version,
+            "official" to manifest.official, "previouslyTrusted" to import.update, "domains" to manifest.domains.sorted(),
+            "capabilities" to capabilities(manifest, import.suggestedGrants)
+        )
+    }
+
+    private fun systemChanged(id: String) {
+        if (id == WplugOfficial.WATER || id == WplugOfficial.DOOR) {
+            runCatching { WplugOfficial.refreshSystemEntries(activity, id) }.onFailure {
+                android.util.Log.w("Wplug", "System entry refresh deferred")
+            }
+            updateSnapshot()
+        }
+    }
+
+    private suspend fun fromGitHub(url: String, updateId: String?): Map<String, Any?> {
+        val source = GitHubPluginSource.parseWplug(url)
+            ?: error("请输入 GitHub 仓库、发行版或 .wplug 下载链接")
+        val assets = GitHubPluginSource.wplugAssets(source)
+        require(assets.isNotEmpty()) { "该发行版没有 .wplug 文件" }
+        if (assets.size > 1) return mapOf("status" to "chooseAsset", "updateId" to updateId,
+            "assets" to assets.map { mapOf("name" to it.name, "url" to it.url.toString()) })
+        return io {
+            val context = currentCoroutineContext()
+            val asset = assets.single()
+            val pending = GitHubPluginSource.withWplug(asset, context::ensureActive) { input ->
+                registry.stage(input, asset.url.toString())
+            }
+            if (updateId != null && pending.manifest.id != updateId) {
+                registry.cancel(pending.token)
+                error("所选文件属于另一个插件")
+            }
+            preview(pending)
+        }
+    }
+
     private fun section(page: DashboardSection) =
         Intent(activity, ConfigActivity::class.java).putExtra("archive.section", page.name)
+
+    private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
 
     private fun async(reply: MethodChannel.Result, block: suspend () -> Any?) {
         scope.launch {
@@ -318,78 +302,50 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
         }
     }
 
-    private fun runApkImport(reply: MethodChannel.Result, block: suspend () -> Any?) {
-        importingApk = true
+    private fun runImport(reply: MethodChannel.Result, block: suspend () -> Any?) {
+        if (importing || importReply != null) {
+            reply.error("busy", "已有插件导入操作", null)
+            return
+        }
+        importing = true
         async(reply) {
             try { block() }
-            finally { importingApk = false }
+            finally { importing = false }
         }
     }
 
-    private fun importResult(result: PluginImportResult, downloadUrl: String? = null): Map<String, Any?> =
-        when (result) {
-            is PluginImportResult.Accepted -> mapOf(
-                "status" to "accepted",
-                "message" to "插件已登记，请通过系统安装后启用",
-                "downloadUrl" to downloadUrl
-            )
-            is PluginImportResult.NeedsTrust -> mapOf(
-                "status" to "needsTrust",
-                "packageName" to result.packageName,
-                "signers" to result.signerCertificateSha256.sorted(),
-                "previouslyTrusted" to result.previouslyTrusted,
-                "downloadUrl" to downloadUrl
-            )
-            is PluginImportResult.Rejected -> throw IllegalArgumentException(result.reason)
-        }
-
-    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode == 7614) {
-            val (target, reply) = fileReply ?: return
-            fileReply = null
-            val uri = data?.data
-            if (resultCode != RESULT_OK || uri == null) {
-                choosingFile = false
-                reply.success(null)
-                return
-            }
-            scope.launch {
-                try {
-                    require(uri.scheme == "content") { "请选择系统文件选择器提供的文件" }
-                    require(registry.selectedFileTarget(target.packageName) == target) {
-                        "插件身份或授权已变化，请重新选择"
-                    }
-                    val (bytes, mime) = withContext(Dispatchers.IO) {
-                        val mime = SelectedPluginFile.safeMimeType(activity.contentResolver.getType(uri))
-                        val input = activity.contentResolver.openInputStream(uri)
-                            ?: error("无法读取所选文件")
-                        input.use { SelectedPluginFile.readBounded(it) } to mime
-                    }
-                    when (val response = registry.importSelectedFile(target, bytes, mime)) {
-                        is PluginResult.Success -> reply.success(response.cards.map {
-                            mapOf("id" to it.id, "title" to it.title, "description" to it.body)
-                        })
-                        is PluginResult.Failure ->
-                            reply.error("plugin_file", response.reason.description(), null)
-                    }
-                } catch (e: CancellationException) { throw e }
-                catch (e: PluginCallException) {
-                    reply.error("plugin_file", e.reason.description(), null)
-                } catch (_: Exception) {
-                    reply.error("plugin_file", "无法读取或交付所选文件，请检查授权及文件", null)
-                } finally {
-                    choosingFile = false
-                }
-            }
+    private fun openFilePicker(reply: MethodChannel.Result) {
+        if (importing || importReply != null) {
+            reply.error("busy", "已有插件导入操作", null)
             return
         }
+        importReply = reply
+        try {
+            activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+            }, 7613)
+        } catch (_: android.content.ActivityNotFoundException) {
+            importReply = null
+            reply.error("picker", "设备没有可用的文件选择器", null)
+        }
+    }
+
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode != 7613) return
         val reply = importReply ?: return
         importReply = null
         val uri = data?.data
-        if (resultCode != RESULT_OK || uri == null) { reply.success(null); return }
-        runApkImport(reply) {
-            importResult(registry.importPlugin(activity, uri))
+        if (resultCode != RESULT_OK || uri == null) {
+            reply.success(null)
+            return
+        }
+        runImport(reply) {
+            io {
+                require(uri.scheme == "content") { "请选择系统文件选择器提供的文件" }
+                val input = activity.contentResolver.openInputStream(uri) ?: error("无法读取所选文件")
+                input.use { preview(registry.stage(it)) }
+            }
         }
     }
 
@@ -408,11 +364,13 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
         channel?.invokeMethod("starRecovery", null)
     }
 
-    fun onPluginLoginReturned() { pluginLogin?.complete(Unit) }
-
     fun close() {
         channel?.setMethodCallHandler(null)
         channel = null
         scope.cancel()
+    }
+
+    private companion object {
+        val doorActions = setOf("doorBinding", "doorPermission", "doorBluetooth", "doorOpen")
     }
 }

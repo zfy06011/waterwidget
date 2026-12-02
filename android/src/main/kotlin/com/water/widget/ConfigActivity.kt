@@ -46,6 +46,7 @@ import com.water.widget.ui.WaterTheme
 import com.water.widget.ui.UsageHistoryStore
 import com.water.widget.ui.WaterBillUiStateFactory
 import kotlinx.coroutines.launch
+import com.water.widget.wplug.WplugOfficial
 
 class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
     companion object {
@@ -61,7 +62,10 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
     private val viewModel: DashboardViewModel by viewModels()
     private val archiveSection: DashboardSection?
         get() = intent.getStringExtra("archive.section")?.let { value ->
-            DashboardSection.entries.firstOrNull { it.name == value }
+            val route = DashboardSection.entries.firstOrNull { it.name == value } ?: return@let null
+            val plugin = if (route in setOf(DashboardSection.DOOR, DashboardSection.BATTERY, DashboardSection.HISTORY))
+                WplugOfficial.DOOR else WplugOfficial.WATER
+            route.takeIf { WplugOfficial.enabled(this, plugin) }
         }
 
     /** 宿舍特供版：首页门锁开关。内置绑定，不依赖任何账号登录。 */
@@ -114,19 +118,13 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
         if (result.resultCode == RESULT_OK) result.data?.getStringExtra(LoginActivity.EXTRA_NOTICE)?.let(::toast)
     }
 
-    private val pluginAccount = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        starBridge?.onPluginLoginReturned()
-    }
-
-    internal fun openPluginLogin(intent: Intent) = pluginAccount.launch(intent)
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         bleRequestInFlight = savedInstanceState?.getBoolean(KEY_BLE_REQUEST_IN_FLIGHT) == true
         val section = archiveSection
         UI.applySystemBarAppearance(this, ThemeSettings.isDark(this))
         AppNotifications.ensureChannels(this)
-        if (section == null && intent.action != Intent.ACTION_VIEW) {
+        if (section == null) {
             setContentView(FrameLayout(this).apply { id = R.id.star_field_container })
             if (starFragment == null) {
                 val fragment = FlutterFragment.withNewEngine()
@@ -235,18 +233,20 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
         super.onResume()
         if (isFinishing) return
         TaskForegroundService.clearIdleProgressNotification(this)
-        dormDoorViewModel.refresh()
+        if (WplugOfficial.enabled(this, WplugOfficial.DOOR)) dormDoorViewModel.refresh()
         if (archiveSection == DashboardSection.DOOR) requestDoorPermissions(automatic = true)
         val accountChanged = viewModel.reloadAccounts()
         if (accountChanged) {
             recentBills = emptyList()
             recentBillsMessage = null
         }
-        if (accountChanged || !hasLoadedHistory) refreshRecentWaterBills()
+        if (WplugOfficial.enabled(this, WplugOfficial.WATER)) {
+            if (accountChanged || !hasLoadedHistory) refreshRecentWaterBills()
+            refreshCurrentScore()
+            fetchDevices(showFeedback = false)
+        }
         starBridge?.updateSnapshot()
-        refreshCurrentScore()
         updateWidgets()
-        fetchDevices(showFeedback = false)
     }
 
     override fun onDestroy() {
@@ -349,7 +349,7 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
     }
 
     private fun showStarSetting(setting: String) {
-        if (starSetting != null) return
+        if (starSetting != null || !WplugOfficial.enabled(this, WplugOfficial.WATER)) return
         val content = findViewById<FrameLayout>(android.R.id.content)
         val overlay = ComposeView(this).apply { id = R.id.star_settings_dialog }
         starSetting = setting
@@ -415,8 +415,14 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
             "doorPermission" -> requestDoorPermissions()
             "doorBluetooth" -> requestEnableBluetooth()
             "doorOpen" -> {
-                if (missingDoorPermissions().isEmpty()) dormDoorViewModel.requestUnlock()
-                else requestDoorPermissions()
+                if (missingDoorPermissions().isNotEmpty()) requestDoorPermissions()
+                else android.app.AlertDialog.Builder(this)
+                    .setTitle("确认打开宿舍门锁")
+                    .setMessage("将操作当前绑定的设备。")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("确认开门") { _, _ ->
+                        if (WplugOfficial.enabled(this, WplugOfficial.DOOR)) dormDoorViewModel.requestUnlock()
+                    }.show()
             }
             else -> error("当前版本没有此入口")
         }

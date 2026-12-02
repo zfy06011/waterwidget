@@ -1,5 +1,7 @@
 # WaterWidget Plugin API
 
+> 本页保留旧 APK 宿主与 v1/v2 AIDL 的历史协议。星域免安装版请使用[签名插件开发指南](../docs/PLUGIN_DEVELOPMENT.md)。
+
 This directory is the single source of truth for the Android Binder/AIDL contract shared by the host and independently built plugin APKs.
 
 See the [plugin development guide](../docs/PLUGIN_DEVELOPMENT.md) for a standalone project example, GitHub Release publishing, and on-device verification.

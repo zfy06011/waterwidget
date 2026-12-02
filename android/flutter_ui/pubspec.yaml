@@ -1,4 +1,5 @@
 name: flutter_ui
+publish_to: none
 description: "A new Flutter module project."
 
 # The following defines the version and build number for your application.
@@ -31,6 +32,7 @@ dependencies:
   liquid_glass_easy:
     path: third_party/liquid_glass_easy
   cupertino_icons: ^1.0.8
+  qr: 4.0.1
 
 dev_dependencies:
   flutter_test:

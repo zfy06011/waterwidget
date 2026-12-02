@@ -1,5 +1,7 @@
 package com.water.widget.ble
 
+import com.water.widget.wplug.WplugOfficial
+
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -79,6 +81,10 @@ class DoorTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
+        if (!WplugOfficial.enabled(this, WplugOfficial.DOOR)) {
+            renderIdle()
+            return
+        }
         // 不在锁屏时走 unlockAndRun：磁贴的正当场景就是「站在门口、手机锁着、点一下」，
         // 弹系统解锁既慢又会让取消/指纹失败后彻底开不了门。
         Log.i(TAG, "磁贴：onClick 触发")
@@ -252,7 +258,9 @@ class DoorTileService : TileService() {
     }
 
     private fun renderIdle() {
-        updateTile(Tile.STATE_INACTIVE, LABEL)
+        val ready = WplugOfficial.enabled(this, WplugOfficial.DOOR)
+        updateTile(if (ready) Tile.STATE_INACTIVE else Tile.STATE_UNAVAILABLE,
+            if (ready) LABEL else "请启用宿舍门禁")
     }
 
     private fun updateTile(state: Int, label: String) {

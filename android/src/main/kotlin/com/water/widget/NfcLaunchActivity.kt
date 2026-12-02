@@ -1,6 +1,7 @@
 package com.water.widget
 
 import android.content.Intent
+import com.water.widget.wplug.WplugOfficial
 import android.nfc.NdefMessage
 import android.nfc.NdefRecord
 import android.nfc.NfcAdapter
@@ -31,6 +32,11 @@ import com.water.widget.ui.WaterTheme
 class NfcLaunchActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!WplugOfficial.enabled(this, WplugOfficial.WATER)) {
+            startActivity(Intent(this, ConfigActivity::class.java))
+            finish()
+            return
+        }
         val deviceId = runCatching {
             when (intent.action) {
                 Intent.ACTION_VIEW -> intent.dataString?.let(DeviceIdParser::fromNfc)

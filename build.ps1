@@ -118,8 +118,8 @@ try {
 } finally { Pop-Location }
 if ($ArchiveUi) {
     $reportTask = 'testReleaseUnitTest'
-    $tasks += @('-PclientFixPreview=true', ':app:assembleRelease', ":app:$reportTask")
-    foreach ($suite in @('builtin.BuiltinPluginsTest', 'plugin.PluginImporterTest', 'plugin.PluginClientTest', 'ui.*', 'WalletModelsTest', 'AccountDeviceMigrationTest', 'ble.DormDoor*Test')) {
+    $tasks += @('-PclientFixPreview=true', '-Pandroid.onlyEnableUnitTestForTheTestedBuildType=false', ':app:assembleRelease', ":app:$reportTask")
+    foreach ($suite in @('builtin.BuiltinPluginsTest', 'plugin.PluginImporterTest', 'plugin.PluginClientTest', 'wplug.*', 'ui.*', 'WalletModelsTest', 'AccountDeviceMigrationTest', 'ble.DormDoor*Test')) {
         $tasks += @('--tests', "com.water.widget.$suite")
     }
 } elseif ($Release) {

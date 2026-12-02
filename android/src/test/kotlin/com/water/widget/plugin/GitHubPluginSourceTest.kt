@@ -8,6 +8,24 @@ import org.junit.Test
 
 class GitHubPluginSourceTest {
     @Test
+    fun wplugImportAcceptsOnlyBoundedReleasePackages() {
+        val source = requireNotNull(GitHubPluginSource.parseWplug("https://github.com/example/campus"))
+        val address = "https://github.com/example/campus/releases/download/v1/campus.wplug"
+        assertEquals(address, GitHubPluginSource.parseWplug(address)?.asset?.url.toString())
+        assertNull(GitHubPluginSource.parseWplug(address.replace(".wplug", ".apk")))
+        assertNull(GitHubPluginSource.parse(address))
+
+        fun asset(url: String, size: Long) = JSONObject().put("browser_download_url", url)
+            .put("size", size).put("state", "uploaded")
+        val latest = JSONObject().put("tag_name", "v1").put("assets", JSONArray(listOf(
+            asset(address, 100), asset(address.replace("campus.wplug", "oversized.wplug"), 3 * 1024 * 1024L),
+            asset(address.replace("/example/", "/different/"), 100),
+            asset(address.replace(".wplug", ".apk"), 100),
+        )))
+        assertEquals(listOf("campus.wplug"), GitHubPluginSource.wplugReleaseAssets(source, latest).map { it.name })
+    }
+
+    @Test
     fun resolvesRepositoryAndTagsThroughGitHubApi() {
         val latest = requireNotNull(GitHubPluginSource.parse(" https://github.com/example/water.git/ "))
         assertEquals("https://api.github.com/repos/example/water/releases/latest", latest.releaseApi.toString())

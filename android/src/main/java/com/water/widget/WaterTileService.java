@@ -10,6 +10,7 @@ import android.os.Looper;
 import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
 import android.widget.Toast;
+import com.water.widget.wplug.WplugOfficial;
 
 /** 快捷设置磁贴：启动当前选择的饮水设备。 */
 public class WaterTileService extends TileService {
@@ -19,18 +20,22 @@ public class WaterTileService extends TileService {
     @Override
     public void onStartListening() {
         super.onStartListening();
-        updateTile(Tile.STATE_INACTIVE, LABEL);
+        renderIdle();
     }
 
     @Override
     public void onTileAdded() {
         super.onTileAdded();
-        updateTile(Tile.STATE_INACTIVE, LABEL);
+        renderIdle();
     }
 
     @Override
     public void onClick() {
         super.onClick();
+        if (!WplugOfficial.enabled(this, WplugOfficial.WATER)) {
+            renderIdle();
+            return;
+        }
         String did = WaterApi.getDid(this);
         if (!WaterApi.isConfigured(this) || did.isEmpty()) {
             showToast("请先在 App 中登录并选择设备");
@@ -54,9 +59,7 @@ public class WaterTileService extends TileService {
 
         updateTile(Tile.STATE_ACTIVE, "启动中…");
         showToast("设备启动中…");
-        mainHandler.postDelayed(() -> {
-            updateTile(Tile.STATE_INACTIVE, LABEL);
-        }, 1200L);
+        mainHandler.postDelayed(this::renderIdle, 1200L);
     }
 
     @SuppressLint("StartActivityAndCollapseDeprecated")
@@ -77,6 +80,11 @@ public class WaterTileService extends TileService {
         } else {
             startActivityAndCollapse(cfg);
         }
+    }
+
+    private void renderIdle() {
+        boolean active = WplugOfficial.enabled(this, WplugOfficial.WATER);
+        updateTile(active ? Tile.STATE_INACTIVE : Tile.STATE_UNAVAILABLE, active ? LABEL : "请启用慧生活");
     }
 
     private void updateTile(int state, String label) {

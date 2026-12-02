@@ -115,8 +115,9 @@ class _ArchiveLibraryState extends State<ArchiveLibrary> {
     );
   }
 
-  void _manage() => Navigator.of(context)
-      .push(_paperRoute<void>(context, (context) => PluginDirectory(model: model)));
+  void _manage() => Navigator.of(context).push(
+    _paperRoute<void>(context, (context) => PluginDirectory(model: model)),
+  );
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -688,14 +689,20 @@ class _BookPageState extends State<_BookPage> {
                   for (final capability in book.capabilities)
                     _ArchiveRow(
                       title: capability.title,
-                      detail: '${capability.id} · 风险：${capability.risk} · ${capability.description}',
+                      detail:
+                          '${capability.id} · 风险：${capability.risk} · ${capability.description}',
                       trailing: capability.grantable
                           ? Switch(
                               value: capability.granted,
-                              onChanged: _pendingCapabilities.contains(capability.id)
+                              onChanged:
+                                  _pendingCapabilities.contains(capability.id)
                                   ? null
                                   : (value) async {
-                                      setState(() => _pendingCapabilities.add(capability.id));
+                                      setState(
+                                        () => _pendingCapabilities.add(
+                                          capability.id,
+                                        ),
+                                      );
                                       await _perform(
                                         context,
                                         () => model.setCapabilityGranted(
@@ -705,7 +712,11 @@ class _BookPageState extends State<_BookPage> {
                                         ),
                                       );
                                       if (mounted) {
-                                        setState(() => _pendingCapabilities.remove(capability.id));
+                                        setState(
+                                          () => _pendingCapabilities.remove(
+                                            capability.id,
+                                          ),
+                                        );
                                       }
                                     },
                             )
@@ -828,85 +839,194 @@ class _DirectoryState extends State<PluginDirectory> {
   String search = '';
   final pending = <String>{};
 
-  Future<void> _runImport(
-    CatalogController model, {
-    bool github = false,
-  }) async {
+  Future<void> _runImport(Future<Map<String, Object?>?> Function() load) async {
     setState(() => importing = true);
     try {
-      await _perform(context, () => _importPlugin(model, github: github));
+      await _perform(context, () => _reviewImport(load));
     } finally {
       if (mounted) setState(() => importing = false);
     }
   }
 
-  void _showImportMessage(
-    CatalogController model,
-    String message,
-    String? url,
-  ) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        action: url == null
-            ? null
-            : SnackBarAction(
-                label: '浏览器下载',
-                onPressed: () =>
-                    _perform(context, () => model.openPluginDownload(url)),
-              ),
-      ),
+  Future<void> _importFromGitHub() async {
+    final url = await showDialog<String>(
+      context: context,
+      builder: (_) => const _GitHubImportDialog(),
     );
+    if (mounted && url != null) {
+      await _runImport(() => widget.model.importFile(url: url));
+    }
   }
 
-  Future<void> _importPlugin(
-    CatalogController model, {
-    required bool github,
-  }) async {
-    final result = await model.importFile(github: github);
-    if (!mounted || result == null) return;
-    final downloadUrl = result['downloadUrl'] as String?;
+  void _showImportMessage(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
 
+  Future<void> _reviewImport(
+    Future<Map<String, Object?>?> Function() load,
+  ) async {
+    final model = widget.model;
+    final result = await load();
+    if (result == null) return;
+    if (result['status'] == 'chooseAsset' && mounted) {
+      final assets = result['assets'] as List? ?? const [];
+      final assetUrl = await showDialog<String>(
+        context: context,
+        builder: (_) => SimpleDialog(
+          title: const Text('选择插件包'),
+          children: [
+            for (final asset in assets.whereType<Map>())
+              SimpleDialogOption(
+                onPressed: () => Navigator.of(
+                  context,
+                  rootNavigator: true,
+                ).pop(asset['url'] as String),
+                child: Text(asset['name'] as String),
+              ),
+          ],
+        ),
+      );
+      if (mounted && assetUrl != null) {
+        await _reviewImport(
+          () => model.importFile(
+            url: assetUrl,
+            updateId: result['updateId'] as String?,
+          ),
+        );
+      }
+      return;
+    }
     if (result['status'] == 'accepted') {
-      final message = result['message'] as String? ?? '插件已登记';
-      _showImportMessage(model, message, downloadUrl);
+      await model.refreshExtensions();
+      if (mounted) _showImportMessage(result['message'] as String? ?? '插件已导入');
       return;
     }
     if (result['status'] != 'needsTrust') return;
 
-    final packageName = result['packageName'] as String? ?? '';
-    final signers = List<String>.from(result['signers'] as List? ?? const []);
-    if (packageName.isEmpty || signers.isEmpty) {
-      throw StateError('插件身份资料不完整，无法建立信任记录');
+    final token = result['token'] as String?;
+    if (token == null || token.isEmpty) {
+      throw PlatformException(code: 'wplug_import', message: '插件导入会话不完整，请重新导入');
     }
-    final previouslyTrusted = result['previouslyTrusted'] == true;
+    if (!mounted) {
+      await model.cancelPluginTrust(token);
+      return;
+    }
+    final packageName = result['packageName'] as String? ?? '';
+    final name = result['name'] as String? ?? packageName;
+    final version = result['versionName'] as String?;
+    final signers = List<String>.from(result['signers'] as List? ?? const []);
+    final domains = List<String>.from(result['domains'] as List? ?? const []);
+    if (packageName.isEmpty || signers.isEmpty) {
+      await model.cancelPluginTrust(token);
+      throw PlatformException(
+        code: 'wplug_import',
+        message: '插件身份资料不完整，无法建立信任记录',
+      );
+    }
+    final capabilities = [
+      for (final capability in result['capabilities'] as List? ?? const [])
+        ArchiveCapability.fromMap(capability as Map<Object?, Object?>),
+    ];
+    final grants = {
+      for (final capability in capabilities)
+        if (capability.grantable && (capability.required || capability.granted))
+          capability.id,
+    };
+    final approved = await showDialog<List<String>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(
+            result['previouslyTrusted'] == true ? '确认插件更新' : '确认信任插件',
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text([name, if (version != null) 'v$version'].join(' · ')),
+                if (result['official'] == true) const Text('WaterWidget 官方插件'),
+                Text(packageName, style: Theme.of(context).textTheme.bodySmall),
+                const SizedBox(height: 8),
+                const Text('请核对发布者的签名指纹。确认后，插件可在星域中使用下方允许的能力。'),
+                if (domains.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text('可访问域名：${domains.join('、')}'),
+                ],
+                for (final capability in capabilities)
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      capability.required
+                          ? '${capability.title}（必需）'
+                          : capability.title,
+                    ),
+                    subtitle: Text(capability.description),
+                    value: grants.contains(capability.id),
+                    onChanged: capability.grantable && !capability.required
+                        ? (checked) => setDialogState(() {
+                            if (checked == true) {
+                              grants.add(capability.id);
+                            } else {
+                              grants.remove(capability.id);
+                            }
+                          })
+                        : null,
+                  ),
+                const SizedBox(height: 8),
+                const Text('SHA-256 签名指纹：'),
+                for (final signer in signers)
+                  SelectableText(
+                    signer,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed:
+                  capabilities.any(
+                    (entry) => entry.required && !grants.contains(entry.id),
+                  )
+                  ? null
+                  : () => Navigator.of(dialogContext).pop(grants.toList()),
+              child: const Text('信任并导入'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || approved == null) {
+      await model.cancelPluginTrust(token);
+      return;
+    }
+
+    final message = await model.confirmPluginTrust(token, approved);
+    if (mounted && message != null) {
+      _showImportMessage(message);
+    }
+  }
+
+  Future<void> _manage(String action, ShelfEntry plugin) async {
+    if (action == 'update') {
+      await _runImport(() => widget.model.updatePlugin(plugin.id));
+      return;
+    }
+    final remove = action == 'remove';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(previouslyTrusted ? '插件签名发生变化' : '确认信任插件'),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('插件包名：$packageName'),
-              const SizedBox(height: 8),
-              const Text(
-                '请确认 APK 来自你认识的开发者。信任后，WaterWidget 才会连接该插件并读取它提供的卡片数据。',
-              ),
-              if (previouslyTrusted) ...[
-                const SizedBox(height: 8),
-                const Text('此插件包名之前使用过不同签名。只有确认这是可信的新版本时才继续。'),
-              ],
-              const SizedBox(height: 8),
-              const Text('SHA-256 签名指纹：'),
-              for (final signer in signers)
-                SelectableText(
-                  signer,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-            ],
-          ),
+        title: Text(remove ? '移除插件' : '恢复上一版本'),
+        content: Text(
+          remove
+              ? '要从星域移除「${plugin.title}」吗？'
+              : '要恢复「${plugin.title}」的上一可用版本吗？',
         ),
         actions: [
           TextButton(
@@ -915,19 +1035,22 @@ class _DirectoryState extends State<PluginDirectory> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('信任并登记'),
+            child: Text(remove ? '移除' : '恢复'),
           ),
         ],
       ),
     );
-    if (!mounted || confirmed != true) {
-      await model.cancelPluginTrust();
-      return;
-    }
-
-    final message = await model.confirmPluginTrust(packageName, signers);
-    if (mounted && message != null) {
-      _showImportMessage(model, message, downloadUrl);
+    if (!mounted || confirmed != true) return;
+    setState(() => pending.add(plugin.id));
+    try {
+      await _perform(
+        context,
+        () => remove
+            ? widget.model.removePlugin(plugin.id)
+            : widget.model.rollbackPlugin(plugin.id),
+      );
+    } finally {
+      if (mounted) setState(() => pending.remove(plugin.id));
     }
   }
 
@@ -947,7 +1070,7 @@ class _DirectoryState extends State<PluginDirectory> {
             onChanged: (v) => setState(() => search = v),
             decoration: const InputDecoration(
               prefixIcon: Icon(CupertinoIcons.search),
-              hintText: '搜索已登记插件',
+              hintText: '搜索插件',
             ),
           ),
           const SizedBox(height: 16),
@@ -957,23 +1080,22 @@ class _DirectoryState extends State<PluginDirectory> {
                 ListTile(
                   leading: const Icon(Icons.folder_open_outlined),
                   title: const Text('本地导入'),
-                  subtitle: const Text('从设备选择 APK'),
-                  onTap: importing ? null : () => _runImport(model),
+                  subtitle: const Text('从设备选择 .wplug 文件'),
+                  onTap: importing ? null : () => _runImport(model.importFile),
                 ),
                 ListTile(
                   leading: const Icon(Icons.link_outlined),
                   title: const Text('GitHub 导入'),
-                  subtitle: const Text('从公开发行版选择 APK'),
-                  onTap: importing
-                      ? null
-                      : () => _runImport(model, github: true),
+                  subtitle: const Text('粘贴公开仓库或 Release 链接'),
+                  onTap: importing ? null : _importFromGitHub,
                 ),
               ],
             ),
           ),
-          if (importing) const LinearProgressIndicator(),
+          if (importing)
+            LinearProgressIndicator(value: model.reduced ? .5 : null),
           const SizedBox(height: 22),
-          Text('已登记插件', style: Theme.of(context).textTheme.titleLarge),
+          Text('已导入插件', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 12),
           if (model.catalogError != null)
             TextButton(
@@ -987,21 +1109,19 @@ class _DirectoryState extends State<PluginDirectory> {
                 for (final b in rows)
                   ListTile(
                     leading: Icon(
-                      b.id.startsWith('builtin.')
+                      b.usesOfficialTheme
                           ? Icons.auto_awesome_outlined
                           : Icons.extension_outlined,
                     ),
                     title: Text(b.title),
                     subtitle: Text(
                       [
-                        b.publisher,
+                        b.official ? 'WaterWidget 官方插件' : b.publisher,
                         if (b.versionName != null) 'v${b.versionName}',
                         b.status,
                       ].join(' · '),
                     ),
-                    onTap: b.status == '待安装'
-                        ? null
-                        : widget.onOpenPlugin != null
+                    onTap: widget.onOpenPlugin != null
                         ? () => widget.onOpenPlugin!(b)
                         : () => Navigator.of(context).push(
                             _paperRoute<void>(
@@ -1009,25 +1129,53 @@ class _DirectoryState extends State<PluginDirectory> {
                               (_) => _BookPage(model: model, id: b.id),
                             ),
                           ),
-                    trailing:
-                        b.id.startsWith('builtin.') ||
-                            b.status == '待安装' ||
-                            b.status == '未信任'
+                    trailing: !b.wplug
                         ? const Icon(Icons.chevron_right)
-                        : Switch(
-                            value: b.enabled,
-                            onChanged: pending.contains(b.id)
-                                ? null
-                                : (value) async {
-                                    setState(() => pending.add(b.id));
-                                    await _perform(
-                                      context,
-                                      () => model.setEnabled(b.id, value),
-                                    );
-                                    if (mounted) {
-                                      setState(() => pending.remove(b.id));
-                                    }
-                                  },
+                        : Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Switch(
+                                value: b.enabled,
+                                onChanged: importing || pending.contains(b.id)
+                                    ? null
+                                    : (value) async {
+                                        setState(() => pending.add(b.id));
+                                        try {
+                                          await _perform(
+                                            context,
+                                            () => model.setEnabled(b.id, value),
+                                          );
+                                        } finally {
+                                          if (mounted) {
+                                            setState(
+                                              () => pending.remove(b.id),
+                                            );
+                                          }
+                                        }
+                                      },
+                              ),
+                              PopupMenuButton<String>(
+                                tooltip: '管理${b.title}',
+                                enabled: !importing && !pending.contains(b.id),
+                                onSelected: (action) => _manage(action, b),
+                                itemBuilder: (_) => [
+                                  if (b.sourceUrl != null)
+                                    const PopupMenuItem(
+                                      value: 'update',
+                                      child: Text('检查更新'),
+                                    ),
+                                  if (b.hasRollback)
+                                    const PopupMenuItem(
+                                      value: 'rollback',
+                                      child: Text('恢复上一版本'),
+                                    ),
+                                  const PopupMenuItem(
+                                    value: 'remove',
+                                    child: Text('移除插件'),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
                   ),
               ],
@@ -1039,6 +1187,62 @@ class _DirectoryState extends State<PluginDirectory> {
       },
     );
   }
+}
+
+class _GitHubImportDialog extends StatefulWidget {
+  const _GitHubImportDialog();
+
+  @override
+  State<_GitHubImportDialog> createState() => _GitHubImportDialogState();
+}
+
+class _GitHubImportDialogState extends State<_GitHubImportDialog> {
+  final _url = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _url.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final url = _url.text.trim();
+    final parsed = Uri.tryParse(url);
+    if (parsed == null ||
+        parsed.scheme != 'https' ||
+        parsed.host.toLowerCase() != 'github.com' ||
+        parsed.pathSegments.length < 2) {
+      setState(() => _error = '请输入 GitHub 仓库或 Release 的 HTTPS 链接');
+      return;
+    }
+    Navigator.of(context).pop(url);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('GitHub 导入'),
+    content: TextField(
+      controller: _url,
+      autofocus: true,
+      keyboardType: TextInputType.url,
+      textInputAction: TextInputAction.go,
+      autocorrect: false,
+      onSubmitted: (_) => _submit(),
+      decoration: InputDecoration(
+        labelText: 'GitHub 链接',
+        hintText: 'https://github.com/作者/插件',
+        errorText: _error,
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('取消'),
+      ),
+      FilledButton(onPressed: _submit, child: const Text('继续')),
+    ],
+  );
 }
 
 class _Profile extends StatelessWidget {
