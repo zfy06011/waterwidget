@@ -81,6 +81,8 @@ class StarPalette {
   Color tint(String id) => switch (id) {
     'builtin.water' => life,
     'builtin.door' => door,
+    'builtin.weilai' =>
+      light ? const Color(0xff826a9a) : const Color(0xffc5addd),
     _ => neutral,
   };
 }

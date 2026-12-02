@@ -15,8 +15,14 @@ import java.io.File
 object WplugOfficial {
     const val WATER = "builtin.water"
     const val DOOR = "builtin.door"
+    const val WEILAI = "builtin.weilai"
+    private val routes = mapOf(
+        WATER to setOf("water.start", "water.devices", "water.wallet", "water.tasks", "water.account"),
+        DOOR to setOf("door.open", "door.history"),
+        WEILAI to setOf("weilai.login", "weilai.scan", "weilai.devices", "weilai.recharge", "weilai.orders", "weilai.wallet")
+    )
     private val signers = BuildConfig.WPLUG_OFFICIAL_FINGERPRINT.takeIf { it.isNotEmpty() }
-        ?.let { mapOf(WATER to it, DOOR to it) }.orEmpty()
+        ?.let { fingerprint -> routes.keys.associateWith { fingerprint } }.orEmpty()
     @Volatile private var instance: WplugStore? = null
 
     internal fun store(context: Context): WplugStore = instance ?: synchronized(this) {
@@ -33,14 +39,14 @@ object WplugOfficial {
     internal fun capability(id: String) = when (id) {
         WATER -> "official.water"
         DOOR -> "official.door"
+        WEILAI -> "official.weilai"
         else -> ""
     }
 
-    internal fun ownsRoute(id: String, route: String) = when (id) {
-        WATER -> route in setOf("water.start", "water.devices", "water.wallet", "water.tasks", "water.account")
-        DOOR -> route in setOf("door.open", "door.history")
-        else -> false
-    }
+    internal fun ownsRoute(id: String, route: String) = routes[id]?.contains(route) == true
+
+    internal fun routeOwner(route: String): String? =
+        routes.entries.firstOrNull { route in it.value }?.key
 
     internal fun refreshSystemEntries(context: Context, id: String) {
         when (id) {

@@ -18,6 +18,20 @@ const _plugin = {
   ],
 };
 
+final _weilai = <String, Object?>{
+  ..._plugin,
+  'id': 'builtin.weilai',
+  'title': '蔚来校园',
+  'publisher': 'WaterWidget',
+  'official': true,
+  'loginPage': 'weilai.login',
+  'features': [
+    {'id': 'weilai.scan', 'title': '扫码使用'},
+    {'id': 'weilai.devices', 'title': '校园设备'},
+    {'id': 'weilai.recharge', 'title': '校园充值'},
+  ],
+};
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger =
@@ -259,4 +273,102 @@ void main() {
     expect(find.text('用水登录'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('official Weilai routes open natively and return to its detail', (
+    tester,
+  ) async {
+    final requests = <String>[];
+    messenger.setMockMethodCallHandler(CatalogController.channel, (call) async {
+      switch (call.method) {
+        case 'bootstrap':
+          return {
+            'books': [],
+            'reduced': true,
+            'starExpanded': ['builtin.weilai'],
+          };
+        case 'catalog':
+          return [_weilai];
+        case 'wplug.page':
+          final args = call.arguments as Map;
+          expect(args['id'], 'builtin.weilai');
+          requests.add('page:${args['page']}');
+          return {'hostRoute': args['page']};
+        case 'open':
+          final args = call.arguments as Map;
+          expect(args['reduced'], true);
+          requests.add('open:${args['id']}');
+          return null;
+        default:
+          return null;
+      }
+    });
+
+    await tester.pumpWidget(const StarFieldApp());
+    await tester.pumpAndSettle();
+    final details = find.text('查看全部 3 项功能 ↗');
+    await tester.ensureVisible(details);
+    await tester.tap(details);
+    await tester.pumpAndSettle();
+
+    for (final label in ['短信登录', '扫码使用', '校园设备', '校园充值']) {
+      final entry = find.text(label);
+      await tester.ensureVisible(entry);
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+      expect(entry, findsOneWidget);
+    }
+
+    expect(requests, [
+      for (final route in [
+        'weilai.login',
+        'weilai.scan',
+        'weilai.devices',
+        'weilai.recharge',
+      ]) ...['page:$route', 'open:$route'],
+    ]);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final scenario in [
+    (official: false, route: 'weilai.scan'),
+    (official: true, route: 'weilai.recharge'),
+  ]) {
+    testWidgets('Weilai rejects native handoff for $scenario', (tester) async {
+      var nativeOpens = 0;
+      messenger.setMockMethodCallHandler(CatalogController.channel, (
+        call,
+      ) async {
+        switch (call.method) {
+          case 'bootstrap':
+            return {
+              'books': [],
+              'reduced': true,
+              'starExpanded': ['builtin.weilai'],
+            };
+          case 'catalog':
+            return [
+              {..._weilai, 'official': scenario.official},
+            ];
+          case 'wplug.page':
+            expect((call.arguments as Map)['page'], 'weilai.scan');
+            return {'hostRoute': scenario.route};
+          case 'open':
+            nativeOpens++;
+            return null;
+          default:
+            return null;
+        }
+      });
+
+      await tester.pumpWidget(const StarFieldApp());
+      await tester.pumpAndSettle();
+      final scan = find.text('扫码使用');
+      await tester.ensureVisible(scan);
+      await tester.tap(scan);
+      await tester.pumpAndSettle();
+      expect(find.text('此页面暂无内容'), findsOneWidget);
+      expect(nativeOpens, 0);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

@@ -14,6 +14,9 @@ import com.water.widget.WalletActivity
 import com.water.widget.AccountsActivity
 import com.water.widget.builtin.migrateBuiltinFavorites
 import com.water.widget.plugin.GitHubPluginSource
+import com.water.widget.plugin.weilai.WeilaiActivity
+import com.water.widget.plugin.weilai.auth.SessionStore
+import com.water.widget.plugin.weilai.repository.FavoriteStore
 import com.water.widget.ui.DashboardSection
 import com.water.widget.wplug.WplugHost
 import com.water.widget.wplug.WplugImport
@@ -157,9 +160,9 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
             }
             "open" -> async(result) {
                 val route = call.id()
-                val owner = if (route.startsWith("door.")) WplugOfficial.DOOR else WplugOfficial.WATER
+                val owner = WplugOfficial.routeOwner(route) ?: error("当前版本没有此入口")
                 io {
-                    require(WplugOfficial.ownsRoute(owner, route) && WplugOfficial.enabled(activity, owner)) {
+                    require(WplugOfficial.enabled(activity, owner)) {
                         "请先启用对应的官方插件"
                     }
                 }
@@ -171,7 +174,15 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
                     "water.account" -> Intent(activity, AccountsActivity::class.java)
                     "door.open" -> section(DashboardSection.DOOR)
                     "door.history" -> section(DashboardSection.HISTORY)
-                    else -> error("当前版本没有此入口")
+                    else -> {
+                        check(owner == WplugOfficial.WEILAI)
+                        WeilaiActivity.intent(
+                            activity,
+                            route,
+                            ThemeSettings.mode(activity).storageValue,
+                            prefs.getBoolean("reduced", false)
+                        )
+                    }
                 }
                 activity.startActivity(screen)
                 null
@@ -200,6 +211,10 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
                         registry.remove(id)
                         host.clearSessions(id)
                         host.clearLocalData(id)
+                        if (id == WplugOfficial.WEILAI) {
+                            SessionStore(activity).clear()
+                            FavoriteStore(activity).clear()
+                        }
                     }
                 }
                 systemChanged(id)
@@ -237,11 +252,13 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
             "storage.local" -> "插件本地存储"
             "official.water" -> "慧生活原生功能"
             "official.door" -> "宿舍门禁原生功能"
+            "official.weilai" -> "蔚来校园原生功能"
             else -> it.id
         }
         val detail = when (it.id) {
             "net.https" -> manifest.domains.joinToString("、")
             "auth.session" -> manifest.auth?.domain.orEmpty()
+            "official.weilai" -> "短信登录、相机扫码、设备操作和充值"
             else -> title
         }
         mapOf("id" to it.id, "title" to title, "description" to detail,

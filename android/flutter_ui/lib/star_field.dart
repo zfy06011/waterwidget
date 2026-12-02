@@ -31,6 +31,12 @@ const _titles = {
   'water.account': '账户管理',
   'door.open': '宿舍开门',
   'door.history': '最近记录',
+  'weilai.login': '短信登录',
+  'weilai.scan': '扫码使用',
+  'weilai.devices': '校园设备',
+  'weilai.recharge': '校园充值',
+  'weilai.orders': '使用订单',
+  'weilai.wallet': '校园钱包',
 };
 const _icons = {
   'water.start': Icons.water_drop_outlined,
@@ -40,6 +46,12 @@ const _icons = {
   'water.account': Icons.person_outline,
   'door.open': Icons.sensor_door_outlined,
   'door.history': Icons.history,
+  'weilai.login': Icons.sms_outlined,
+  'weilai.scan': Icons.qr_code_scanner_outlined,
+  'weilai.devices': Icons.local_laundry_service_outlined,
+  'weilai.recharge': Icons.add_card_outlined,
+  'weilai.orders': Icons.receipt_long_outlined,
+  'weilai.wallet': Icons.account_balance_wallet_outlined,
 };
 
 Map<Object?, Object?> _map(Object? value) =>
@@ -59,6 +71,7 @@ List<ArchiveFeature> starQuickItems(
   final defaults = switch (id) {
     'builtin.water' => const ['water.start', 'water.wallet'],
     'builtin.door' => const ['door.open', 'door.history'],
+    'builtin.weilai' => const ['weilai.scan', 'weilai.devices'],
     _ => byId.keys,
   };
   return <String>{
@@ -1157,11 +1170,13 @@ class _StarCardState extends State<_StarCard>
 String _family(String id) => switch (id) {
   'builtin.water' => 'WATER & LIFE',
   'builtin.door' => 'DORM ACCESS',
+  'builtin.weilai' => 'WEILAI CAMPUS',
   _ => 'PLUGIN',
 };
 String _subtitle(ShelfEntry book) => switch (book.id) {
   'builtin.water' => '取水、设备与钱包',
   'builtin.door' => '开门与操作回执',
+  'builtin.weilai' => '扫码、设备与充值',
   _ => book.publisher,
 };
 String _status(_StarShellState host, ShelfEntry book) => switch (book.id) {
@@ -1542,6 +1557,7 @@ class _PluginStarPageState extends State<_PluginStarPage> {
               : '用水登录',
         (true, 'builtin.door') =>
           _map(host.state['door'])['bound'] == true ? '管理门锁绑定' : '登录并绑定门锁',
+        (true, 'builtin.weilai') => signedIn == true ? '管理校园账户' : '短信登录',
         _ => signedIn == true ? '管理插件账户' : '登录此插件',
       };
       return _Surface(

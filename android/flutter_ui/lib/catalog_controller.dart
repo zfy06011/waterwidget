@@ -330,8 +330,8 @@ class CatalogController extends ChangeNotifier {
     return result;
   }
 
-  Future<void> nativePage(String id) =>
-      channel.invokeMethod<void>('open', {'id': id});
+  Future<void> nativePage(String id, {bool? reduced}) =>
+      channel.invokeMethod<void>('open', {'id': id, 'reduced': ?reduced});
 
   Future<void> starAction(String action, [String? id]) =>
       channel.invokeMethod<void>('starAction', {'action': action, 'id': id});

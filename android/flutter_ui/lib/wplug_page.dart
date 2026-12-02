@@ -1,5 +1,14 @@
 part of 'star_field.dart';
 
+const _weilaiRoutes = {
+  'weilai.login',
+  'weilai.scan',
+  'weilai.devices',
+  'weilai.recharge',
+  'weilai.orders',
+  'weilai.wallet',
+};
+
 class _WplugPage extends StatefulWidget {
   const _WplugPage({
     required this.host,
@@ -74,6 +83,15 @@ class _WplugPageState extends State<_WplugPage> {
         fields: fields,
       );
       if (!mounted) return;
+      final route = _text(result['hostRoute']);
+      if (action == null &&
+          _pluginId == 'builtin.weilai' &&
+          _model.book(_pluginId)?.official == true &&
+          route == widget.id &&
+          _weilaiRoutes.contains(route)) {
+        await _openWeilaiRoute(route);
+        return;
+      }
       if (action == null || result['page'] != _result?['page']) {
         for (final input in _inputs.values) {
           input.clear();
@@ -85,6 +103,33 @@ class _WplugPageState extends State<_WplugPage> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _openWeilaiRoute(String destination) async {
+    final route = ModalRoute.of(context);
+    final animation = route?.animation;
+    if (animation != null && animation.status != AnimationStatus.completed) {
+      final settled = Completer<void>();
+      void settle(AnimationStatus status) {
+        if (!settled.isCompleted &&
+            (status == AnimationStatus.completed ||
+                status == AnimationStatus.dismissed)) {
+          settled.complete();
+        }
+      }
+
+      animation.addStatusListener(settle);
+      try {
+        await settled.future;
+      } finally {
+        animation.removeStatusListener(settle);
+      }
+    }
+    if (!mounted || route?.isCurrent != true) return;
+    final active = _model.book(_pluginId);
+    if (active?.enabled != true || active?.official != true) return;
+    await _model.nativePage(destination, reduced: widget.host._still);
+    if (mounted && route?.isCurrent == true) Navigator.of(context).pop();
   }
 
   Future<void> _navigate(String page) async {

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="style" name="WeilaiTheme">@style/WeilaiTheme.Light</item>
+    <style name="WeilaiTheme.Light" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#428389</item>
+        <item name="android:windowBackground">#F3F4EF</item>
+        <item name="android:statusBarColor">#F3F4EF</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">#F3F4EF</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+
+    <style name="WeilaiTheme.Dark" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#428389</item>
+        <item name="android:windowBackground">#0A1015</item>
+        <item name="android:statusBarColor">#0A1015</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">#0A1015</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>

@@ -145,6 +145,25 @@
             android:exported="false"
             android:label="钱包充值" />
 
+        <activity
+            android:name=".plugin.weilai.WeilaiActivity"
+            android:exported="false"
+            android:label="蔚来校园"
+            android:theme="@style/WeilaiTheme"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".plugin.weilai.ScanActivity"
+            android:exported="false"
+            android:theme="@style/WeilaiTheme"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".plugin.weilai.PayWebActivity"
+            android:exported="false"
+            android:theme="@style/WeilaiTheme"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
         <!-- 宿舍门禁：手机号 + 短信验证码登录，自动获取名下门锁。 -->
         <activity
             android:name="com.water.widget.campus.OfficialLoginActivity"

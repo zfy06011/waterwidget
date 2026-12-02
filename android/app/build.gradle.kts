@@ -50,7 +50,7 @@ android {
         // 正式包名保持固定；仅显式构建的本地预览使用独立包名。
         minSdk = 33
         targetSdk = 35
-        versionCode = if (clientFixPreview) 40 else 33
+        versionCode = if (clientFixPreview) 41 else 33
         manifestPlaceholders["appLabel"] = if (clientFixPreview) "星域测试版" else "@string/app_name"
         buildConfigField("boolean", "ARCHIVE_UI", clientFixPreview.toString())
         buildConfigField("String", "WPLUG_OFFICIAL_FINGERPRINT", "\"$officialPluginFingerprint\"")
@@ -189,12 +189,17 @@ dependencies {
     implementation("com.alipay.sdk:alipaysdk-android:15.8.16")
     // 与 ImageToolbox 相同的 CameraX + ML Kit 扫码路线；bundled 模型无需依赖 Google Play 服务。
     implementation("com.github.T8RIN.QuickieExtended:quickie-bundled:1.18.1")
+    implementation("androidx.camera:camera-core:1.5.3")
+    implementation("androidx.camera:camera-camera2:1.5.3")
+    implementation("androidx.camera:camera-lifecycle:1.5.3")
+    implementation("com.google.zxing:core:3.5.3")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

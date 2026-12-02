@@ -79,6 +79,26 @@ class WplugStoreTest {
         assertNull(store.loadEnabled(update.manifest.id))
     }
 
+    @Test fun weilaiNativeAccessRequiresItsPublisherIdentityAndGrant() {
+        val id = WplugOfficial.WEILAI
+        val capability = WplugOfficial.capability(id)
+        val keyDigest = wplugSha256(publisher.public.encoded)
+        val bytes = bundle(id = id, customize = { put("capabilities", caps(capability)) })
+        assertThrows(WplugException::class.java) { read(bytes) }
+        val store = WplugStore(temporary.newFolder(), mapOf(id to keyDigest))
+        val candidate = store.stage(bytes.inputStream())
+        assertTrue(candidate.manifest.official)
+        val record = store.confirm(candidate.token, emptySet())
+        assertFalse(record.enabled)
+        assertNull(store.loadEnabled(id))
+        store.setGrants(id, setOf(capability))
+        store.setEnabled(id, true)
+        assertEquals(id, WplugOfficial.routeOwner("weilai.recharge"))
+        assertFalse(WplugOfficial.ownsRoute(WplugOfficial.WATER, "weilai.recharge"))
+        assertFalse(WplugOfficial.ownsRoute(id, "water.wallet"))
+        assertTrue(store.loadEnabled(id)?.record?.manifest?.official == true)
+    }
+
     @Test fun versionUsesSemVerOrdering() {
         assertTrue(requireNotNull(WplugVersion.parse("1.0.1-beta.10")) > requireNotNull(WplugVersion.parse("1.0.1-beta.2")))
         assertTrue(requireNotNull(WplugVersion.parse("1.0.1")) > requireNotNull(WplugVersion.parse("1.0.1-beta.10")))

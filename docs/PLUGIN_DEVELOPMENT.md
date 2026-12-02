@@ -47,7 +47,7 @@ function onEvent(event) {
 - 声明 `{"id":"net.https","required":true}` 和精确的 HTTPS 域名。返回 `{http:{url}}` 请求 JSON，可附加短表单。宿主校验域名和授权，下一次调用通过 `event.http` 返回 `status` 和 `body`。单次交互最多三次宿主请求。JavaScript 不持有宿主网络连接、文件、账号令牌或 Android 权限。
 - 声明 `storage.local` 后，可以返回 `{storage:{operation:"get",key:"item"}}` 读写本插件数据。结果从 `event.storage.value` 读取。用户操作可发起 `set` 或 `remove`，写入上限为单项 4 KiB、总计 16 KiB。凭据请走宿主会话接口。
 - 标准表单登录声明 `auth.session`、`loginPage` 和 `auth`。其中 `domain` 与 `path` 指向 HTTPS 登录服务，`accountField`、`passwordField` 指定表单名，`tokenPath` 指定响应 JSON 中的令牌位置。可选 `uidPath` 与 `uidHeader` 用于用户 ID，`sessionHeader` 和 `sessionPrefix` 定义会话请求头。用户点 `host.login` 后由宿主提交表单并加密保存会话。脚本的 `http` 请求加 `authenticated:true` 可让宿主为认证域名附带会话。用 `host.logout` 清除会话。
-- 到梦空间示例用宿主管理的服务方二维码流程和公开活动页。慧生活、宿舍门禁的 `builtin.*` 标识与原生能力由宿主固定的官方 Ed25519 指纹认定。维护者以 `WPLUG_OFFICIAL_FINGERPRINT` 提供发布公钥指纹，再分别发布两个签名包。
+- 到梦空间示例用宿主管理的服务方二维码流程和公开活动页。慧生活、宿舍门禁与蔚来校园的 `builtin.*` 标识与原生能力由宿主固定的官方 Ed25519 指纹认定。维护者以 `WPLUG_OFFICIAL_FINGERPRINT` 提供发布公钥指纹，再分别发布签名包。
 - 更新会核对发布密钥、版本和申请能力。新版本经用户确认后替换原版本，可在插件管理里回滚。停用会阻止新的插件调用，移除会清理插件文件和会话。当前版本从 GitHub 与本地文件导入。
 
 ## 验收
@@ -56,3 +56,4 @@ function onEvent(event) {
 2. 修改签名包中的脚本或清单再导入，应被拒绝。签名相同的更高版本应可更新和回滚。
 3. 在到梦空间详情验证官方 App 扫码、重启后验证本人账号、退出登录及访问公开活动详情。登录需要用户的账号和可用的官方服务。
 4. 覆盖测试版后导入慧生活和门禁，检查已有账号、绑定与待查订单，分别验收取水、停水、充值确认、积分风险提示与开门回执。停用后检查系统磁贴、小部件和 NFC 入口。
+5. 蔚来校园 1.4.6 需要支持 `builtin.weilai` 的宿主（星域测试版版本码 41 起）。导入后从详情进入短信登录，旧独立 APK 的会话需要重新登录。验收扫码与手动输入、楼栋楼层和设备详情、选择充值金额及取消后返回。实际扣款由用户确认，订单结果以服务端为准。

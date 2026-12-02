@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "builtin.weilai",
+  "name": "蔚来校园",
+  "version": "1.4.6",
+  "description": "校园设备、扫码、订单与余额充值",
+  "category": "campus",
+  "loginPage": "weilai.login",
+  "capabilities": [{"id": "official.weilai", "required": true}],
+  "pages": [
+    {"id": "weilai.scan", "title": "扫码使用", "description": "读取设备二维码或手动输入编号"},
+    {"id": "weilai.devices", "title": "校园设备", "description": "查看洗衣、烘干、吹风和饮水设备"},
+    {"id": "weilai.recharge", "title": "余额充值", "description": "选择充值金额并进入收银台"},
+    {"id": "weilai.orders", "title": "我的订单", "description": "查看使用中与历史订单"},
+    {"id": "weilai.wallet", "title": "校园钱包", "description": "查看余额和变动记录"},
+    {"id": "weilai.login", "title": "短信登录", "description": "使用手机号和短信验证码登录"}
+  ]
+}
