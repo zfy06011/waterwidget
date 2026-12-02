@@ -55,11 +55,11 @@ Android 16 起，网页型 NFC 标签会由系统按网页链接处理。应用�
 
 ## 构建
 
-项目采用 Gradle Kotlin DSL、Gradle 9.5、AGP 9.3.0、JDK 21、内置 Kotlin 2.4.0 和 Jetpack Compose。普通版和星域测试版均通过 add-to-app 接入 Flutter 3.47.7。当前 compileSdk 为 Android API 37，targetSdk 为 API 35；AGP 9.3.0 支持 API 37。宿主已迁移到 AGP 内置 Kotlin，并暂时保留旧 DSL 兼容模式以适配 Flutter 3.47.7。源码通过 Gradle `sourceSets` 直接使用仓库根目录的 `src/main` 和 `src/test`。插件宿主与独立插件 APK 共用仓库根目录 `plugin-api/src/main/aidl` 中的 AIDL 接口。
+项目采用 Gradle Kotlin DSL、Gradle 9.5、AGP 9.3.0、JDK 21、内置 Kotlin 2.4.0 和 Jetpack Compose。普通版和星域测试版均通过 add-to-app 接入 Flutter 3.47.7。当前 compileSdk 为 Android API 37，targetSdk 为 API 35。宿主保留旧 DSL 兼容模式以适配 Flutter 3.47.7。Android 主源码和单元测试位于 `src/main` 和 `src/test`。星域读取签名的 `.wplug`，旧 APK 的 AIDL 接口见[历史协议](../plugin-api/README.md)。
 
 ### Android SDK 依赖
 
-宿主的 `compileSdk` 为 API 37。Android 17 的 SDK Manager 包名是 `platforms;android-37.0`（不是 `platforms;android-37`）；同时需要 Build Tools 36.0.0 和 NDK 28.2.13676358。独立 water/door 示例插件仍使用 API 36。
+宿主的 `compileSdk` 为 API 37。安装 `platforms;android-37.0`、Build Tools 36.0.0、NDK 28.2.13676358 与 CMake 3.22.1。
 
 Android Studio 中可在 SDK Manager 安装 Android 17 / Cinnamon Bun 平台、Build Tools 36.0.0 和对应 NDK。CI 会预先安装这些包，再执行 Gradle 构建。
 
@@ -79,11 +79,11 @@ cp secrets.properties.example secrets.properties
 
 ### 宿舍门禁
 
-立体书架版从「插件 → 宿舍门禁 → 绑定状态」进入，普通版从「我的 → 校园服务 → 宿舍门禁」进入。界面由 `OfficialLoginActivity` 承接，采用校园手机号短信登录和已有授权的本地门锁绑定。操作回执区分「已确认」「未确认」「失败」。
+导入并启用宿舍门禁的签名插件后，从星域的插件详情进入绑定页面。界面由 `OfficialLoginActivity` 承接，采用校园手机号短信登录和已有授权的本地门锁绑定。操作回执区分「已确认」「未确认」「失败」。
 
-### Flutter 立体书架变体
+### 独立星域测试版
 
-从项目根目录执行 `pwsh -File .\build.ps1 -ArchiveUi`。脚本按 `-PclientFixPreview=true` 构建不可调试的 `com.water.widget.clientfix`，R7 版本码为 38。使用同签名可覆盖 R6。包名为 `com.water.widget` 的普通版仍走原构建入口。[安装和验收](../docs/STAR_FIELD.md) · [Flutter 模块](flutter_ui/README.md)
+从项目根目录执行 `pwsh -File .\build.ps1 -ArchiveUi`。脚本按 `-PclientFixPreview=true` 构建不可调试的 `com.water.widget.clientfix`，当前版本码为 41。使用与 v40 相同的签名可覆盖安装。官方插件验签使用 `WPLUG_OFFICIAL_FINGERPRINT` 配置的发布者公钥指纹。[安装和验收](../docs/STAR_FIELD.md) · [Flutter 模块](flutter_ui/README.md)
 
 ### 构建命令
 
@@ -133,9 +133,7 @@ icacls "C:\path\to\jdk\bin\java.exe" | Select-String "Mandatory Label"
 | `gradle.properties` | 设置 `android.builtInKotlin=true` 启用 AGP 内置 Kotlin；暂设 `android.newDsl=false`，让 Flutter 3.47.7 add-to-app 继续使用旧 DSL 兼容层。升级 Flutter 至支持新 DSL 的版本后，再单独验证并移除该兼容标志。 |
 | Build Tools | 固定为 **36.0.0**，与 AGP 9.3.0 的默认版本一致；CI 显式安装 API 36（插件样例）和 API 37（宿主）。 |
 
-APK 默认输出位置：
-
-GitHub PR 验证使用示例配置，运行 Flutter analyze/test、宿主 JVM 测试与 Lint、宿主 Debug/Flutter 书架版构建，并构建 water 与 door 插件 APK 和单元测试。标签发布还需配置上述五项 API Secrets，以及 `ANDROID_KEYSTORE_BASE64` 和三个签名密码 / 别名 Secrets。推送 `v*` 标签会触发发布流水线，已有同名 Release 时流水线不会替换其附件。
+GitHub PR 验证使用示例配置，运行 Flutter analyze/test、宿主 JVM 测试与 Lint、Debug 和星域预览构建，并检查离线样例的 `.wplug` 打包。标签发布还需配置 API Secrets 和 APK 签名 Secrets。推送 `v*` 标签会触发发布流水线。已有同名 Release 时，流水线保留既有附件。
 
 APK 默认输出位置：
 

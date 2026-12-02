@@ -14,16 +14,16 @@ Android 校园服务客户端。普通版和星域测试版共用 Flutter 星域
 | --- | --- |
 | [android/](android/) | Android 宿主、业务界面、Gradle Wrapper 及回归测试 |
 | [android/flutter_ui/](android/flutter_ui/) | Flutter 星域界面、宿主桥接客户端和界面回归 |
-| [plugins/water/](plugins/water/) · [plugins/door/](plugins/door/) | 两个插件示例，使用本地示例数据 |
-| [plugins/weilai/](plugins/weilai/) | 插件试验结构 |
-| [插件开发指南](docs/PLUGIN_DEVELOPMENT.md) | 从独立 APK、AIDL 卡片到 GitHub Release 发布与导入 |
-| [星域 R7 说明](docs/STAR_FIELD.md) | 界面预览、构建变体与验收 |
+| [plugins/wplug/](plugins/wplug/) | 慧生活、宿舍门禁、蔚来校园、到梦空间及离线样例的插件源码 |
+| [插件开发指南](docs/PLUGIN_DEVELOPMENT.md) | 签名 `.wplug`、插件接口和 GitHub Release 导入 |
+| [星域构建与验收](docs/STAR_FIELD.md) | 当前版本、安装顺序与真机待验项目 |
+| [旧 AIDL 协议](plugin-api/README.md) | 独立 APK 示例及旧协议参考 |
 | [书架版 v31 存档](docs/archive/bookshelf-v31/) | 历史实现记录与截图 |
 | [安全与隐私](SECURITY.md) | 配置、签名、日志和公开附件的处理 |
 
 ## 本地构建
 
-使用 JDK 21、Android SDK（compile SDK 37、Build Tools 36.0.0、NDK 28.2.13676358）、Flutter 3.47.7 和 PowerShell 7。将 `JAVA_HOME`、`ANDROID_HOME` 配好，并将 Flutter 加到 PATH 或设置 `FLUTTER_ROOT`。
+使用 JDK 21、Android SDK（compile SDK 37、Build Tools 36.0.0、NDK 28.2.13676358、CMake 3.22.1）、Flutter 3.47.7 和 PowerShell 7。将 `JAVA_HOME`、`ANDROID_HOME` 配好，并将 Flutter 加到 PATH 或设置 `FLUTTER_ROOT`。
 
 在 `android` 内按需复制 [配置模板](android/secrets.properties.example) 生成本地 `secrets.properties`。模板用于离线构建及测试。需要实际服务时，请使用获授权的配置。
 

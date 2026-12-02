@@ -34,6 +34,7 @@ test-results/
 *.apk
 *.aab
 *.idsig
+*.wplug
 *.iml
 *.log
 __pycache__/

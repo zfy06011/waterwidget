@@ -21,7 +21,7 @@ flutter analyze --no-pub lib test
 flutter test --no-pub
 ```
 
-签名的独立测试包可在项目根目录用 `pwsh -File .\build.ps1 -ArchiveUi` 构建。业务状态由 Flutter 界面测试模拟，离屏预览和真机验收见 [星域 R7](../../docs/STAR_FIELD.md)。
+签名的独立测试包可在项目根目录用 `pwsh -File .\build.ps1 -ArchiveUi` 构建。业务状态由 Flutter 界面测试模拟，离屏预览和真机验收见[星域构建与验收](../../docs/STAR_FIELD.md)。
 
 ## 来源与许可
 
