@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <item type="style" name="WeilaiTheme">@style/WeilaiTheme.Light</item>
-    <style name="WeilaiTheme.Light" parent="@style/WeilaiTheme.Light.Base" />
-    <style name="WeilaiTheme.Dark" parent="@style/WeilaiTheme.Dark.Base" />
+    <style name="WeilaiTheme.Light" parent="@style/WeilaiLightBaseTheme" />
+    <style name="WeilaiTheme.Dark" parent="@style/WeilaiDarkBaseTheme" />
 
-    <style name="WeilaiTheme.Light.Base" parent="android:style/Theme.Material.Light.NoActionBar">
+    <style name="WeilaiLightBaseTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:colorAccent">#428389</item>
         <item name="android:windowBackground">#F3F4EF</item>
         <item name="android:statusBarColor">#F3F4EF</item>
@@ -13,7 +13,7 @@
         <item name="android:windowLightNavigationBar">true</item>
     </style>
 
-    <style name="WeilaiTheme.Dark.Base" parent="android:style/Theme.Material.NoActionBar">
+    <style name="WeilaiDarkBaseTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:colorAccent">#428389</item>
         <item name="android:windowBackground">#0A1015</item>
         <item name="android:statusBarColor">#0A1015</item>
