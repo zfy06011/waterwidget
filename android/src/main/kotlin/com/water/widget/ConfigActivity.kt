@@ -21,6 +21,10 @@ import io.flutter.embedding.android.FlutterEngineConfigurator
 import io.flutter.embedding.android.FlutterFragment
 import io.flutter.embedding.engine.FlutterEngine
 import androidx.activity.compose.setContent
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.runtime.remember
 import com.water.widget.ui.AutoTaskSettings
@@ -43,6 +47,7 @@ import com.water.widget.ui.DashboardSection
 import com.water.widget.ui.DashboardViewModel
 import com.water.widget.ble.DormDoorViewModel
 import com.water.widget.ui.WaterTheme
+import com.water.widget.ui.WaterShapeTokens
 import com.water.widget.ui.UsageHistoryStore
 import com.water.widget.ui.WaterBillUiStateFactory
 import kotlinx.coroutines.launch
@@ -349,7 +354,8 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
     }
 
     private fun showStarSetting(setting: String) {
-        if (starSetting != null || !WplugOfficial.enabled(this, WplugOfficial.WATER)) return
+        val owner = if (setting == "doorConfirm") WplugOfficial.DOOR else WplugOfficial.WATER
+        if (starSetting != null || !WplugOfficial.enabled(this, owner)) return
         val content = findViewById<FrameLayout>(android.R.id.content)
         val overlay = ComposeView(this).apply { id = R.id.star_settings_dialog }
         starSetting = setting
@@ -361,6 +367,19 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
         overlay.setContent {
             WaterTheme(mode = ThemeSettings.mode(this)) {
                 when (setting) {
+                    "doorConfirm" -> AlertDialog(
+                        onDismissRequest = close,
+                        title = { Text("确认打开宿舍门锁") },
+                        text = { Text("将操作当前绑定的设备。") },
+                        dismissButton = { TextButton(onClick = close) { Text("取消") } },
+                        confirmButton = {
+                            Button(onClick = {
+                                close()
+                                if (WplugOfficial.enabled(this, WplugOfficial.DOOR)) dormDoorViewModel.requestUnlock()
+                            }) { Text("确认开门") }
+                        },
+                        shape = WaterShapeTokens.prominent
+                    )
                     "autoTasks" -> AutoTaskSettings(onDismiss = close)
                     "taskRisk" -> TaskRiskDialog(onDismiss = close, onConfirm = {
                         TaskRiskConsent.confirm(this)
@@ -416,13 +435,7 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
             "doorBluetooth" -> requestEnableBluetooth()
             "doorOpen" -> {
                 if (missingDoorPermissions().isNotEmpty()) requestDoorPermissions()
-                else android.app.AlertDialog.Builder(this)
-                    .setTitle("确认打开宿舍门锁")
-                    .setMessage("将操作当前绑定的设备。")
-                    .setNegativeButton("取消", null)
-                    .setPositiveButton("确认开门") { _, _ ->
-                        if (WplugOfficial.enabled(this, WplugOfficial.DOOR)) dormDoorViewModel.requestUnlock()
-                    }.show()
+                else showStarSetting("doorConfirm")
             }
             else -> error("当前版本没有此入口")
         }
