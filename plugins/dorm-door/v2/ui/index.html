@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>宿舍门禁 V2</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="sdk.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main>
+    <header><h1>宿舍门禁</h1><p id="state">正在读取门锁状态</p></header>
+    <section aria-label="门锁操作">
+      <button id="unlock" disabled>确认开门</button>
+      <button id="permission">授权附近设备</button>
+      <button id="setup">管理绑定</button>
+      <button id="refresh">刷新状态</button>
+    </section>
+    <p id="receipt"></p>
+    <p id="message" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>

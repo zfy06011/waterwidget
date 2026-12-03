@@ -1,0 +1,264 @@
+{
+  "schemaVersion": 2,
+  "hostApi": 2,
+  "id": "org.waterwidget.weilai.v2",
+  "name": "蔚来校园 V2",
+  "version": "2.1.0",
+  "category": "campus",
+  "description": "短信登录、扫码、设备控制及充值",
+  "loginPage": "login",
+  "ui": "ui/index.html",
+  "domains": [
+    "weilaicampus-api.iweilaixi.com"
+  ],
+  "capabilities": [
+    {
+      "id": "net.https",
+      "required": true
+    },
+    {
+      "id": "vault.session",
+      "required": true
+    },
+    {
+      "id": "camera.scan",
+      "required": false
+    },
+    {
+      "id": "storage.local",
+      "required": true
+    },
+    {
+      "id": "device.control",
+      "required": true
+    },
+    {
+      "id": "payment.request",
+      "required": true
+    }
+  ],
+  "pages": [
+    {
+      "id": "device",
+      "title": "扫码与设备",
+      "description": "扫描二维码或输入设备编号，查看详情"
+    },
+    {
+      "id": "login",
+      "title": "短信登录",
+      "description": "登录蔚来校园账号"
+    },
+    {
+      "id": "orders",
+      "title": "设备订单",
+      "description": "查询本人订单并操作设备"
+    },
+    {
+      "id": "recharge",
+      "title": "余额充值",
+      "description": "选择档位、支付并查询到账"
+    }
+  ],
+  "operations": {
+    "sendCode": {
+      "domain": "weilaicampus-api.iweilaixi.com",
+      "path": "/app/user/auth/sendVerificationCode",
+      "method": "POST",
+      "headers": {
+        "version": "1.0.0",
+        "Server-Version": "2.0.0"
+      }
+    },
+    "login": {
+      "domain": "weilaicampus-api.iweilaixi.com",
+      "path": "/app/user/auth/loginByPhoneAndVerificationCode",
+      "method": "POST",
+      "headers": {
+        "version": "1.0.0",
+        "Server-Version": "2.0.0"
+      },
+      "session": "capture",
+      "successCode": "SUCCESS",
+      "tokenPath": [
+        "data",
+        "token"
+      ]
+    },
+    "device": {
+      "domain": "weilaicampus-api.iweilaixi.com",
+      "path": "/app/shareDevice/device/getByDeviceCode",
+      "method": "POST",
+      "headers": {
+        "version": "1.0.0",
+        "Server-Version": "2.0.0"
+      },
+      "session": "attach"
+    },
+    "profile": {
+      "domain": "weilaicampus-api.iweilaixi.com",
+      "path": "/app/user/user/getByToken",
+      "method": "POST",
+      "headers": {
+        "version": "1.0.0",
+        "Server-Version": "2.0.0"
+      },
+      "session": "attach"
+    },
+    "workModes": {
+      "domain": "weilaicampus-api.iweilaixi.com",
+      "path": "/app/shareDevice/workMode/selectWorkModeV2",
+      "method": "POST",
+      "headers": {
+        "version": "1.0.0",
+        "Server-Version": "2.0.0"
+      },
+      "session": "attach"
+    },
+    "orders": {
+      "domain": "weilaicampus-api.iweilaixi.com",
+      "path": "/app/shareDevice/deviceOrder/pageListForClient",
+      "method": "POST",
+      "headers": {
+        "version": "1.0.0",
+        "Server-Version": "2.0.0"
+      },
+      "session": "attach"
+    },
+    "start": {
+      "domain": "weilaicampus-api.iweilaixi.com",
+      "path": "/app/shareDevice/deviceOrder/createDrinkBathOrder",
+      "method": "POST",
+      "headers": {
+        "version": "1.0.0",
+        "Server-Version": "2.0.0"
+      },
+      "session": "attach",
+      "effect": "device.control",
+      "confirmationFields": {
+        "deviceCode": "设备编号",
+        "workModeId": "计费模式"
+      }
+    },
+    "pause": {
+      "domain": "weilaicampus-api.iweilaixi.com",
+      "path": "/app/shareDevice/deviceOrder/pauseOrRestartDrinkBathOrder",
+      "method": "POST",
+      "headers": {
+        "version": "1.0.0",
+        "Server-Version": "2.0.0"
+      },
+      "session": "attach",
+      "effect": "device.control",
+      "confirmationFields": {
+        "orderNo": "业务订单号"
+      }
+    },
+    "stop": {
+      "domain": "weilaicampus-api.iweilaixi.com",
+      "path": "/app/shareDevice/deviceOrder/completeDrinkBathOrder",
+      "method": "POST",
+      "headers": {
+        "version": "1.0.0",
+        "Server-Version": "2.0.0"
+      },
+      "session": "attach",
+      "effect": "device.control",
+      "confirmationFields": {
+        "orderNo": "业务订单号"
+      }
+    },
+    "cancel": {
+      "domain": "weilaicampus-api.iweilaixi.com",
+      "path": "/app/shareDevice/deviceOrder/cancelOrder",
+      "method": "POST",
+      "headers": {
+        "version": "1.0.0",
+        "Server-Version": "2.0.0"
+      },
+      "session": "attach",
+      "effect": "device.control",
+      "confirmationFields": {
+        "orderNo": "业务订单号"
+      }
+    },
+    "rechargeOptions": {
+      "domain": "weilaicampus-api.iweilaixi.com",
+      "path": "/app/shareDevice/rechargeConfig/getSchoolRechargeConfig",
+      "method": "POST",
+      "headers": {
+        "version": "1.0.0",
+        "Server-Version": "2.0.0"
+      },
+      "session": "attach"
+    },
+    "createRecharge": {
+      "domain": "weilaicampus-api.iweilaixi.com",
+      "path": "/app/shareDevice/rechargeOrder/create",
+      "method": "POST",
+      "headers": {
+        "version": "1.0.0",
+        "Server-Version": "2.0.0"
+      },
+      "session": "attach",
+      "effect": "payment.request",
+      "confirmationFields": {
+        "rechargeConfigId": "档位编号",
+        "schoolId": "校园编号"
+      }
+    },
+    "getOrder": {
+      "domain": "weilaicampus-api.iweilaixi.com",
+      "path": "/app/shareDevice/payCenter/getByOrderNo",
+      "method": "POST",
+      "headers": {
+        "version": "1.0.0",
+        "Server-Version": "2.0.0"
+      },
+      "session": "attach"
+    },
+    "payMethods": {
+      "domain": "weilaicampus-api.iweilaixi.com",
+      "path": "/app/shareDevice/payCenter/listPaymentConfigForClient",
+      "method": "POST",
+      "headers": {
+        "version": "1.0.0",
+        "Server-Version": "2.0.0"
+      },
+      "session": "attach"
+    },
+    "pay": {
+      "domain": "weilaicampus-api.iweilaixi.com",
+      "path": "/app/shareDevice/payCenter/routingPay",
+      "method": "POST",
+      "headers": {
+        "version": "1.0.0",
+        "Server-Version": "2.0.0"
+      },
+      "session": "attach",
+      "effect": "payment.request",
+      "confirmationFields": {
+        "orderNo": "业务订单号",
+        "payMode": "支付渠道"
+      },
+      "successCode": "SUCCESS",
+      "checkout": {
+        "hosts": [
+          "weilaicampus-api.iweilaixi.com",
+          "weilaicampus.iweilaixi.com",
+          "pay.lakala.com",
+          "cashier.alipay.com",
+          "mclient.alipay.com"
+        ],
+        "urlPaths": [
+          "data.paymentURL",
+          "data.counter_url",
+          "data.payInfo",
+          "paymentURL",
+          "counter_url",
+          "payInfo"
+        ],
+        "alipayPath": "data.body"
+      }
+    }
+  }
+}

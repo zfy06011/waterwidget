@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "org.waterwidget.example",
+  "name": "校园活动示例",
+  "version": "1.0.0",
+  "description": "使用合成数据的离线插件",
+  "category": "campus",
+  "pages": [
+    {"id": "events", "title": "活动列表", "description": "打开示例活动的详情"},
+    {"id": "detail", "title": "活动详情"}
+  ]
+}

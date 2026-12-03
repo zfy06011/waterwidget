@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 2,
+  "hostApi": 2,
+  "id": "org.example.scanjournal",
+  "version": "1.0.0",
+  "name": "扫码笔记",
+  "description": "独立开发的扫码和公开查询样例",
+  "ui": "ui/index.html",
+  "capabilities": [{"id":"camera.scan","required":false},{"id":"net.https","required":false}],
+  "domains": ["api.github.com"],
+  "pages": [{"id":"journal","title":"扫码笔记","description":"整理扫码文本或查看公开仓库信息"}],
+  "operations": {
+    "repository": {"domain":"api.github.com","path":"/repos/zfy06011/waterwidget","method":"GET"}
+  }
+}

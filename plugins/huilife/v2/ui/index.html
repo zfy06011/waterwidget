@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>慧生活 V2</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="sdk.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main>
+    <header><h1>慧生活</h1><p id="state">正在读取取水状态</p></header>
+    <section aria-label="设备操作">
+      <button id="start" disabled>开始取水</button>
+      <button id="stop" disabled>停止取水</button>
+      <button id="setup">配置出水设备</button>
+      <button id="refresh">刷新状态</button>
+    </section>
+    <p id="message" role="status" aria-live="polite"></p>
+    <section id="tasks" aria-label="积分任务">
+      <h2>积分任务</h2>
+      <p id="task-state" aria-live="polite">读取任务状态后可以运行或安排计划。</p>
+      <div class="buttons">
+        <button id="readTask">读取任务状态</button>
+        <button id="risk">查看并确认风险</button>
+        <button id="runPoints">现在运行</button>
+      </div>
+      <h3>每日后台计划</h3>
+      <label>本地时间 <input id="scheduleTime" type="time" value="09:00"></label>
+      <div class="buttons">
+        <button id="alarmPermission">系统闹钟权限</button>
+        <button id="scheduleOn">启用计划</button>
+        <button id="scheduleOff">停用计划</button>
+        <button id="readSchedule">查询计划</button>
+      </div>
+      <p id="schedule-state" aria-live="polite"></p>
+      <p id="task-message" role="status"></p>
+    </section>
+    <section aria-label="桌面组件">
+      <h2>桌面取水状态</h2>
+      <p>在桌面添加「V2 插件状态」，然后点击组件并选择「慧生活 V2 · 取水状态」。</p>
+    </section>
+  </main>
+</body>
+</html>

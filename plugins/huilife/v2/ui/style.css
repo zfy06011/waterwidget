@@ -1,0 +1,13 @@
+:root{background:#f2f4ef;color:#263b38;font:16px system-ui,sans-serif}
+:root[data-theme=dark]{background:#152226;color:#edf2ef}
+main{max-width:32rem;padding:1.5rem;margin:auto}
+header{padding:1rem 0;border-bottom:1px solid #698b8370}
+h1{font:2.55rem Georgia,serif;margin:.25rem 0}
+section{display:flex;flex-wrap:wrap;gap:.65rem;padding:1.25rem 0}
+button{font:inherit;min-height:2.8rem;border:1px solid #50756d;border-radius:.6rem;padding:.65rem .9rem;background:#386359;color:#fff}
+button:disabled{opacity:.45}
+[role=status]{min-height:1.5rem}
+section#tasks,section[aria-label="桌面组件"]{display:block;border-top:1px solid #698b8370}
+h2,h3{font-family:Georgia,serif}
+.buttons{display:flex;flex-wrap:wrap;gap:.55rem;margin:.7rem 0}
+input[type=time]{margin:.5rem;font:inherit}

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "org.waterwidget.daomeng",
+  "name": "到梦空间",
+  "version": "1.0.0",
+  "description": "浏览公开活动和验证本人账号",
+  "category": "campus",
+  "loginPage": "login",
+  "domains": ["www.5idream.net"],
+  "capabilities": [
+    {"id": "net.https", "required": true},
+    {"id": "auth.daomeng", "required": false}
+  ],
+  "pages": [
+    {"id": "events", "title": "公开活动", "description": "查看公开活动、简介和日期"},
+    {"id": "detail", "title": "公开活动详情"},
+    {"id": "login", "title": "到梦空间账号", "description": "扫描官方登录二维码并验证本人账号"}
+  ]
+}

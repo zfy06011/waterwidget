@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="style" name="WeilaiTheme">@style/WeilaiTheme.Dark</item>
+</resources>

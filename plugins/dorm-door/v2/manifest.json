@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 2,
+  "hostApi": 2,
+  "id": "org.waterwidget.lock.v2",
+  "name": "宿舍门禁 V2",
+  "version": "2.0.0",
+  "category": "campus",
+  "description": "打开宿主已经绑定的蓝牙门锁",
+  "ui": "ui/index.html",
+  "capabilities": [{"id":"local.lock","required":true}],
+  "pages": [{"id":"control","title":"宿舍开门","description":"查询绑定状态和操作回执"}]
+}

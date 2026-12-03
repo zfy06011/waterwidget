@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "builtin.door",
+  "name": "宿舍门禁",
+  "version": "1.0.0",
+  "description": "绑定设备、开门与操作回执",
+  "category": "door",
+  "capabilities": [{"id": "official.door", "required": true}],
+  "pages": [
+    {"id": "door.open", "title": "宿舍开门", "description": "管理门锁绑定并打开宿舍门"},
+    {"id": "door.history", "title": "最近记录", "description": "查看开门回执与耗时"}
+  ]
+}

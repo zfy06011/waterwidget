@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 2,
+  "hostApi": 2,
+  "id": "org.waterwidget.daomeng",
+  "name": "到梦空间",
+  "version": "2.0.0",
+  "description": "扫码验证本人账号及浏览公开活动",
+  "category": "campus",
+  "loginPage": "login",
+  "ui": "ui/index.html",
+  "domains": ["www.5idream.net"],
+  "capabilities": [
+    {"id":"net.https","required":true},
+    {"id":"vault.session","required":false},
+    {"id":"code.qr","required":false}
+  ],
+  "pages": [
+    {"id":"events","title":"公开活动","description":"浏览公开活动列表和详情"},
+    {"id":"login","title":"到梦空间账号","description":"用官方 App 扫码并核验本人账号"}
+  ],
+  "operations": {
+    "challenge": {
+      "domain":"www.5idream.net","path":"/scan_login/getSecurityId","method":"GET"
+    },
+    "poll": {
+      "domain":"www.5idream.net","path":"/scan_login/rollPoling","method":"GET",
+      "session":"capture","tokenPath":["result"],
+      "wire":{
+        "queryKeys":["securityId"],"jsonp":"waterwidgetLogin",
+        "verifyWith":"profile","ignoredTokens":["dummy"],"rejectedCodes":["500","90000017"]
+      }
+    },
+    "profile": {
+      "domain":"www.5idream.net","path":"/token/checkToken","method":"GET",
+      "session":"attach","successCode":"100",
+      "wire":{
+        "credentialQuery":"token","sessionObject":"result",
+        "fields":{"school":"result.schoolname","college":"result.collegeName"}
+      }
+    },
+    "events": {
+      "domain":"www.5idream.net","path":"/public/activity/list","method":"GET",
+      "wire":{"queryKeys":["page","rows"]}
+    },
+    "detail": {
+      "domain":"www.5idream.net","path":"/public/activity/detail","method":"POST",
+      "wire":{"encoding":"form"}
+    }
+  }
+}

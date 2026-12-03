@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>到梦空间</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="sdk.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main>
+    <header><h1>到梦空间</h1></header>
+    <nav aria-label="页面">
+      <button id="showEvents">公开活动</button>
+      <button id="showAccount">账号核验</button>
+    </nav>
+    <section id="events">
+      <div id="event-list"></div>
+      <div id="pages">
+        <button id="previous" hidden>上一页</button><span id="page-number"></span><button id="next" hidden>下一页</button>
+      </div>
+      <article id="detail" hidden>
+        <button id="backToList">返回活动列表</button>
+        <h2 id="detail-title"></h2>
+        <p id="detail-date"></p>
+        <p id="detail-summary"></p>
+      </article>
+    </section>
+    <section id="account" hidden>
+      <h2 id="login-status">正在检查登录状态</h2>
+      <div id="login-controls">
+        <button id="challenge">获取登录二维码</button>
+        <div id="qr-panel" hidden>
+          <canvas id="qr" role="img" aria-label="到梦空间账号登录二维码"></canvas>
+          <p>使用到梦空间官方 App 扫码确认。</p>
+          <button id="poll">我已扫码，检查登录</button>
+        </div>
+      </div>
+      <div id="session-controls" hidden>
+        <button id="verify">核验账号</button>
+        <button id="logout">退出登录</button>
+      </div>
+    </section>
+    <p id="message" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>

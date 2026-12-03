@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 2,
+  "hostApi": 2,
+  "id": "org.waterwidget.flow.v2",
+  "name": "慧生活 V2",
+  "version": "2.1.0",
+  "category": "water",
+  "description": "取水、积分任务与桌面取水状态",
+  "ui": "ui/index.html",
+  "capabilities": [
+    {"id":"local.flow","required":true},
+    {"id":"local.tasks","required":false},
+    {"id":"background.schedule","required":false},
+    {"id":"widget.status","required":false}
+  ],
+  "pages": [
+    {"id":"control","title":"立即取水","description":"查看取水会话并启动或停止"},
+    {"id":"tasks","title":"积分任务","description":"手动运行或设置每日后台计划"}
+  ],
+  "jobs": {"dailyPoints":{"title":"每日积分任务","action":"runDailyPoints"}},
+  "widgets": {"waterStatus":{"title":"取水状态","action":"renderWaterStatus","page":"control"}}
+}

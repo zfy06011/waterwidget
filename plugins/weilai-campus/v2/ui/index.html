@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>蔚来校园 V2</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="sdk.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main>
+    <header><h1>蔚来校园</h1><p id="session">正在检查登录状态</p></header>
+    <section id="account">
+      <h2>短信登录</h2>
+      <label>手机号 <input id="phone" type="tel" maxlength="11" autocomplete="tel"></label>
+      <button id="send">获取验证码</button>
+      <label>验证码 <input id="code" inputmode="numeric" maxlength="8" autocomplete="one-time-code"></label>
+      <button id="login">登录</button>
+    </section>
+    <button id="logout" hidden>退出登录</button>
+    <section>
+      <h2>校园设备</h2>
+      <button id="scan">扫码</button>
+      <label>设备编号 <input id="deviceCode" maxlength="64" autocomplete="off"></label>
+      <button id="lookup">查询设备</button>
+      <article id="detail" hidden><h3 id="deviceName"></h3><p id="deviceLocation"></p></article>
+      <button id="loadModes">查看计费模式</button>
+      <div id="modes"></div>
+    </section>
+    <section id="ordersPanel">
+      <h2>设备订单</h2>
+      <button id="loadOrders">刷新订单</button>
+      <div id="orders"></div>
+    </section>
+    <section id="rechargePanel">
+      <h2>余额充值</h2>
+      <button id="loadRecharge">加载充值档位</button>
+      <div id="rechargeOptions"></div>
+    </section>
+    <section id="cashierPanel">
+      <h2>订单与支付</h2>
+      <p id="pendingOrder"></p>
+      <button id="queryPayment">查询订单或支付结果</button>
+      <div id="payMethods"></div>
+      <details>
+        <summary>处理无法确认的本地记录</summary>
+        <p>请先到官方账单核对订单或扣款，再清除本地记录。清除记录不会撤销服务端订单。</p>
+        <button id="clearJournal">已核对，清除本地记录</button>
+      </details>
+    </section>
+    <p id="message" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>

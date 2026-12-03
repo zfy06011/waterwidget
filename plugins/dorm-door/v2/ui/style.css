@@ -1,0 +1,10 @@
+:root{background:#f6f1e7;color:#413b32;font:16px system-ui,sans-serif}
+:root[data-theme=dark]{background:#241e1a;color:#faf0dd}
+main{max-width:32rem;padding:1.5rem;margin:auto}
+header{padding:1rem 0;border-bottom:1px solid #a8846375}
+h1{font:2.55rem Georgia,serif;margin:.25rem 0}
+section{display:flex;flex-wrap:wrap;gap:.65rem;padding:1.25rem 0}
+button{font:inherit;min-height:2.8rem;border:1px solid #87623d;border-radius:.6rem;padding:.65rem .9rem;background:#654720;color:#fff}
+button:disabled{opacity:.45}
+[hidden]{display:none!important}
+[role=status]{min-height:1.5rem}

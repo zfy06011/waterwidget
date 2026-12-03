@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="StarActivityMotion" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/star_page_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/star_page_hold</item>
+        <item name="android:activityCloseEnterAnimation">@anim/star_page_hold</item>
+        <item name="android:activityCloseExitAnimation">@anim/star_page_exit</item>
+    </style>
+    <style name="StarActivityStill" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/star_page_still</item>
+        <item name="android:activityOpenExitAnimation">@anim/star_page_still</item>
+        <item name="android:activityCloseEnterAnimation">@anim/star_page_still</item>
+        <item name="android:activityCloseExitAnimation">@anim/star_page_still</item>
+    </style>
+</resources>
