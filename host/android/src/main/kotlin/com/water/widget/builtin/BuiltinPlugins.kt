@@ -35,6 +35,9 @@ internal fun builtinPlugins(): List<BuiltinPlugin> = plugins
 /** Old battery and binding shortcuts now lead to the consolidated door page. */
 internal fun migrateBuiltinFavorites(ids: List<String>): List<String> = ids.map { id ->
     when (id) {
+        "org.waterwidget.daomeng" -> "builtin.daomeng"
+        "org.waterwidget.daomeng|events" -> "builtin.daomeng|daomeng.events"
+        "org.waterwidget.daomeng|login" -> "builtin.daomeng|daomeng.account"
         "builtin.door|door.battery", "builtin.door|door.binding" -> "builtin.door|door.open"
         else -> id
     }

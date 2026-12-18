@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'star_field.dart';
+import 'observatory/observatory.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,5 +22,5 @@ void main() {
       ], await rootBundle.loadString(entry.value));
     }
   });
-  runApp(const StarFieldApp());
+  runApp(const ObservatoryApp());
 }

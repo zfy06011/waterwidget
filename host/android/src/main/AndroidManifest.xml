@@ -16,10 +16,9 @@
         android:usesPermissionFlags="neverForLocation"
         tools:targetApi="s" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <!-- Android 11 及以下的 BLE 扫描需要定位权限；带上限值以免在老系统上被拒。 -->
-    <uses-permission
-        android:name="android.permission.ACCESS_FINE_LOCATION"
-        android:maxSdkVersion="30" />
+    <!-- Foreground location is requested only when the student confirms a location check-in. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -168,13 +167,6 @@
         <activity
             android:name=".wplug.V2PluginActivity"
             android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
-
-        <activity
-            android:name=".plugin.weilai.WeilaiActivity"
-            android:exported="false"
-            android:label="蔚来校园"
-            android:theme="@style/WeilaiTheme"
             android:windowSoftInputMode="adjustResize" />
 
         <activity

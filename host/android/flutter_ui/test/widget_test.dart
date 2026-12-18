@@ -5,9 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_ui/archive_app.dart';
+
+import 'fixtures/legacy/archive_app.dart';
+
 import 'package:flutter_ui/catalog_controller.dart';
-import 'package:flutter_ui/shelf_view.dart';
+
+import 'fixtures/legacy/shelf_view.dart';
 
 const a = ShelfEntry(id: 'water', title: '慧生活', publisher: '慧生活798');
 const b = ShelfEntry(id: 'door', title: '宿舍门禁', publisher: '校园服务');
@@ -430,7 +433,13 @@ void main() {
       await layout(t, const ArchiveApp());
       await tap(t, find.byTooltip('管理插件'));
       expect(find.text('校园日历'), findsOneWidget);
-      await tap(t, find.byType(Switch));
+      await tap(
+        t,
+        find.descendant(
+          of: find.byKey(const ValueKey('plugin-ext.demo')),
+          matching: find.byType(Switch),
+        ),
+      );
       expect(host.externalEnabled, isTrue);
       await t.enterText(find.byType(TextField), '日历');
       await t.pumpAndSettle();

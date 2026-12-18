@@ -45,6 +45,10 @@ internal class WplugStore(private val root: File, private val officialSigners: M
         return synchronized(this) {
             prunePending()
             val manifest = bundle.manifest
+            checkBundle(manifest.id != "org.waterwidget.daomeng") { "旧版到梦空间已并入官方插件，请在插件管理中安装" }
+            checkBundle(!manifest.official || manifest.executable || manifest.fingerprint != WplugOfficial.BUNDLED_SIGNER) {
+                "旧版官方入口包不含独立后端，请使用新版插件"
+            }
             val oldEntry = entries[manifest.id]
             val old = oldEntry?.let { load(manifest.id, it.active) }
             if (old != null) {
@@ -68,7 +72,9 @@ internal class WplugStore(private val root: File, private val officialSigners: M
         return bundle.manifest to bundle.script
     }
 
-    @Synchronized fun confirm(token: String, grants: Set<String>): WplugRecord {
+    @Synchronized fun candidate(token: String): WplugBundle = requirePending(token).bundle
+
+    @Synchronized fun confirm(token: String, grants: Set<String>, defaultEnabled: Boolean = true): WplugRecord {
         val approval = requirePending(token)
         val manifest = approval.bundle.manifest
         validateGrants(manifest, grants)
@@ -84,13 +90,17 @@ internal class WplugStore(private val root: File, private val officialSigners: M
             atomicWrite(file, approval.bundle.bytes)
         }
         val canEnable = grants.containsAll(manifest.requiredGrants)
-        val entry = Entry(Slot(hash, grants.toSet(), approval.source ?: old?.active?.source), old?.active,
-            canEnable && (old?.enabled ?: true))
+        val previous = old?.active?.takeIf { !manifest.executable || load(manifest.id, it).manifest.executable }
+        val entry = Entry(Slot(hash, grants.toSet(), approval.source ?: old?.active?.source), previous,
+            canEnable && (old?.enabled ?: defaultEnabled))
         replace(manifest.id, entry)
         pending.remove(token)
         pruneBlobs()
         return record(manifest, entry)
     }
+
+    @Synchronized fun contains(id: String) = entries.containsKey(id)
+    @Synchronized fun activeHash(id: String): String? = entries[id]?.takeIf { it.enabled }?.active?.hash
 
     @Synchronized fun list(): List<WplugRecord> = entries.mapNotNull { (id, entry) ->
         try {
@@ -248,7 +258,7 @@ internal class WplugStore(private val root: File, private val officialSigners: M
     }
 
     private companion object {
-        const val MAX_PLUGINS = 64
+        const val MAX_PLUGINS = 69
         const val MAX_PENDING = 4
         const val APPROVAL_NANOS = 300_000_000_000L
     }

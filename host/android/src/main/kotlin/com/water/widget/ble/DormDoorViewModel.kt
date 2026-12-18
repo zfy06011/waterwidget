@@ -26,6 +26,7 @@ class DormDoorViewModel(application: Application) : AndroidViewModel(application
     val state: StateFlow<DormDoorUiState> = _state.asStateFlow()
 
     private var observedKey: String? = null
+    internal val displayedBinding: String? get() = observedKey
     private var displayedSnapshot: UnlockSnapshot? = null
     private var observationJob: Job? = null
 
@@ -39,6 +40,8 @@ class DormDoorViewModel(application: Application) : AndroidViewModel(application
     private fun refresh(binding: DoorLockBinding?) {
         val key = binding?.identity
         val reading = key?.let(batteryStore::read)
+        val changed = observedKey != key
+        observedKey = key
         _state.value = _state.value.copy(
             hasBinding = binding != null,
             label = binding?.displayLabel.orEmpty(),
@@ -48,13 +51,12 @@ class DormDoorViewModel(application: Application) : AndroidViewModel(application
             batteryText = DoorBatteryStore.describe(reading),
             batteryLow = reading != null && reading.percent <= DoorBatteryStore.LOW_THRESHOLD
         )
-        if (observedKey == key) return
+        if (!changed) return
 
         observationJob?.cancel()
-        observedKey = key
         displayedSnapshot = null
         _state.value = _state.value.copy(
-            busy = false, stage = DoorStage.IDLE, message = "", elapsedMillis = null
+            busy = false, stage = DoorStage.IDLE, message = "", elapsedMillis = null, unlockSnapshot = null
         )
         if (key == null) return
 
@@ -80,9 +82,20 @@ class DormDoorViewModel(application: Application) : AndroidViewModel(application
         unlock()
     }
 
-    /** 提交一次开门。同一把锁的重复提交由协调器去重，这里不再自行拦截。 */
-    fun unlock() {
+    internal fun requestConfirmedUnlock(expected: String): Boolean {
         val binding = resolveBinding()
+        if (binding?.identity != expected) {
+            refresh(binding)
+            return false
+        }
+        unlock(binding)
+        return true
+    }
+
+    /** 提交一次开门。同一把锁的重复提交由协调器去重，这里不再自行拦截。 */
+    fun unlock() = unlock(resolveBinding())
+
+    private fun unlock(binding: DoorLockBinding?) {
         refresh(binding)
 
         val current = _state.value
@@ -127,6 +140,7 @@ class DormDoorViewModel(application: Application) : AndroidViewModel(application
         val current = _state.value
         if (result == null) {
             _state.value = current.copy(
+                unlockSnapshot = snapshot,
                 busy = snapshot != null,
                 stage = when (snapshot?.stage) {
                     null -> DoorStage.IDLE
@@ -146,6 +160,7 @@ class DormDoorViewModel(application: Application) : AndroidViewModel(application
             is DoorOpenResult.Failed -> null
         }
         _state.value = current.copy(
+            unlockSnapshot = snapshot,
             busy = false,
             stage = if (result is DoorOpenResult.Failed) DoorStage.FAILED else DoorStage.DONE,
             message = when (result) {

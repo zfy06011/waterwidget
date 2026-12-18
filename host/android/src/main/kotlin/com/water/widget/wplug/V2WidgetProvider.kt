@@ -7,13 +7,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.widget.ArrayAdapter
-import android.widget.ListView
 import android.widget.RemoteViews
-import android.widget.TextView
 import androidx.activity.ComponentActivity
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.water.widget.LocalDeviceEndpoints
 import com.water.widget.LocalDeviceType
@@ -145,29 +140,18 @@ internal class V2WidgetConfigActivity : ComponentActivity() {
                         Item(record.manifest.id, key, "${record.manifest.name} · ${item.title}")
                     } }
             }
-            if (items.isEmpty()) {
-                setContentView(TextView(this@V2WidgetConfigActivity).apply {
-                    text = "请先在星域导入启用支持组件的 V2 插件"
-                    setPadding(32, 110, 32, 30)
-                })
-            } else {
-                val list = ListView(this@V2WidgetConfigActivity)
-                ViewCompat.setOnApplyWindowInsetsListener(list) { view, insets ->
-                    val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-                    view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-                    insets
+            showPluginHostScreen(
+                title = "选择桌面组件",
+                emptyMessage = "请先在星域导入并启用支持桌面组件的 V2 插件，再授予组件状态权限。",
+                choices = items.map { it.label }
+            ) { index ->
+                val item = items[index]
+                if (renderer.valid(id)) {
+                    renderer.bind(id, item.plugin, item.widget)
+                    CoroutineScope(Dispatchers.IO).launch { renderer.refresh(intArrayOf(id)) }
+                    setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
                 }
-                list.adapter = ArrayAdapter(this@V2WidgetConfigActivity, android.R.layout.simple_list_item_1, items.map { it.label })
-                list.setOnItemClickListener { _, _, index, _ ->
-                    val item = items[index]
-                    if (renderer.valid(id)) {
-                        renderer.bind(id, item.plugin, item.widget)
-                        CoroutineScope(Dispatchers.IO).launch { renderer.refresh(intArrayOf(id)) }
-                        setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
-                    }
-                    finish()
-                }
-                setContentView(list)
+                finish()
             }
         }
     }

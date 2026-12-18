@@ -3,21 +3,13 @@ package com.water.widget.flutter
 import android.app.Activity.RESULT_OK
 import android.content.Context
 import android.content.Intent
-import com.water.widget.AccountStore
 import com.water.widget.AppThemeMode
 import com.water.widget.BuildConfig
 import com.water.widget.ConfigActivity
-import com.water.widget.PendingRechargeOrders
 import com.water.widget.ThemeSettings
 import com.water.widget.WaterControlState
-import com.water.widget.WalletActivity
-import com.water.widget.AccountsActivity
 import com.water.widget.builtin.migrateBuiltinFavorites
 import com.water.widget.plugin.GitHubPluginSource
-import com.water.widget.plugin.weilai.WeilaiActivity
-import com.water.widget.plugin.weilai.auth.SessionStore
-import com.water.widget.plugin.weilai.repository.FavoriteStore
-import com.water.widget.ui.DashboardSection
 import com.water.widget.wplug.WplugHost
 import com.water.widget.wplug.WplugImport
 import com.water.widget.wplug.WplugOfficial
@@ -27,12 +19,16 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
@@ -43,7 +39,9 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
     private val prefs by lazy { activity.getSharedPreferences("waterwidget_archive_ui", Context.MODE_PRIVATE) }
     private var channel: MethodChannel? = null
     private var importReply: MethodChannel.Result? = null
+    private var updateTarget: String? = null
     private var importing = false
+    private val featureReads = mutableMapOf<Int, Job>()
 
     init {
         channel = MethodChannel(engine.dartExecutor.binaryMessenger, "waterwidget/archive").also {
@@ -54,15 +52,89 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
         }
     }
 
+    private val screens = ModuleSystemScreens(activity)
+    private val modules = ModuleRuntime(emptyList())
+    private val packages = OfficialPackages(activity, screens, modules)
+    private val startup = Mutex()
+    private var ready = false
+
+    private suspend fun initialize() = startup.withLock {
+        if (ready) return@withLock
+        val changed = io {
+            val added = WplugOfficial.installBundled(activity)
+            WplugOfficial.names.keys.forEach(packages::refresh)
+            if (!packages.failed(WplugOfficial.DAOMENG)) WplugOfficial.retireLegacy(activity)
+            added
+        }
+        ready = true
+        changed.forEach { refreshSystem(it) }
+    }
+
+    private fun snapshot(): PageData {
+        val data = modules.hostSnapshot()
+        return if ("session" in data) data else data + activity.emergencyWater()
+    }
+
+    private suspend fun <T> change(id: String, operation: () -> T): T {
+        initialize()
+        return modules.change(id) {
+            io {
+                operation().also { if (WplugOfficial.known(id)) packages.refresh(id) }
+            }.also { refreshSystem(id) }
+        }
+    }
+
+    private suspend fun navigateBuiltin(route: String): Boolean {
+        val target = BuiltinModuleRoutes.destination(route) ?: return false
+        val owner = "builtin." + target.substringBefore('/')
+        val enabled = io {
+            WplugOfficial.enabled(activity, owner) && !packages.failed(owner)
+        }
+        if (!enabled) {
+            throw BackendFailure("plugin_disabled", "请先启用对应的官方插件")
+        }
+        channel?.invokeMethod("moduleRoute", target)
+        return true
+    }
+
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "starSnapshot" -> result.success(activity.starSnapshot())
+            "dockRead" -> result.success(prefs.getString("observatoryDockV1", null))
+            "dockSave" -> {
+                val value = call.argument<String>("value")
+                if (value == null || value.length > 16384) result.error("dock", "导航设置无效", null)
+                else {
+                    prefs.edit().putString("observatoryDockV1", value).apply()
+                    result.success(null)
+                }
+            }
+            "observatorySessions" -> async(result) { initialize(); modules.sessions() }
+            "observatoryFeature" -> readFeature(call, result)
+            "cancelObservatoryFeature" -> {
+                featureReads.remove(call.argument<Int>("request"))?.cancel()
+                result.success(null)
+            }
+            "moduleAction" -> async(result) {
+                val address = ModuleAddress.parse(call.argument<String>("route").orEmpty())
+                val input = ModuleInput(address, call.argument<String>("op").orEmpty(),
+                    call.argument<Map<*, *>>("input").orEmpty())
+                if (input.op == "stopWater" && address.route == "water/start") {
+                    activity.stopActiveWater()
+                    emptyMap<String, Any?>()
+                } else {
+                    initialize()
+                    modules.action(input)
+                }
+            }
+            "starSnapshot" -> result.success(snapshot())
             "starCards" -> async(result) { io { cards(requireEnabled(call.id()).record) } }
             "starAction" -> async(result) {
                 val action = call.argument<String>("action")
-                val official = if (action in doorActions) WplugOfficial.DOOR else WplugOfficial.WATER
-                if (action != "stopWater") io { check(WplugOfficial.enabled(activity, official)) { "请先导入并启用官方插件" } }
-                activity.starAction(action, call.argument<String>("id"))
+                if (action == "open" && navigateBuiltin(call.argument<String>("id").orEmpty())) return@async null
+                if (action == "stopWater") activity.stopActiveWater() else {
+                    initialize()
+                    modules.legacyAction(action.orEmpty(), call.argument<String>("id"))
+                }
                 null
             }
             "starPreferences" -> {
@@ -78,30 +150,44 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
                     .putString("starIntensity", intensity).apply()
                 result.success(null)
             }
-            "bootstrap" -> {
+            "bootstrap" -> async(result) {
+                initialize()
                 val saved = runCatching { JSONArray(prefs.getString("favorites", "[]")) }.getOrElse { JSONArray() }
                 val original = List(saved.length()) { saved.optString(it) }
                 val favorites = migrateBuiltinFavorites(original)
                 if (favorites != original) {
                     prefs.edit().putString("favorites", JSONArray(favorites).toString()).apply()
                 }
-                val account = AccountStore.getCurrent(activity)
-                val pending = PendingRechargeOrders.read(activity, account?.phone.orEmpty()) != null
-                result.success(mapOf(
+                val snapshot = snapshot()
+                lastSnapshot = snapshot
+                mapOf(
                     "books" to emptyList<Any>(),
-                    "favorites" to favorites, "pendingRecharge" to pending,
+                    "favorites" to favorites, "pendingRecharge" to snapshot["pendingRecharge"],
                     "starShortcuts" to readStarList("starShortcuts"),
                     "starExpanded" to readStarList("starExpanded"),
                     "starMigratedCards" to readStarList("starMigratedCards"),
                     "starPower" to prefs.getBoolean("starPower", false),
                     "starIntensity" to prefs.getString("starIntensity", "normal"),
-                    "snapshot" to activity.starSnapshot(),
+                    "snapshot" to snapshot,
                     "recovery" to activity.takeStarRecovery(),
                     "theme" to ThemeSettings.mode(activity).storageValue, "reduced" to prefs.getBoolean("reduced", false),
                     "water" to (WaterControlState.state.value != null), "version" to BuildConfig.VERSION_NAME
-                ))
+                )
             }
-            "catalog" -> async(result) { io { registry.list().map(::catalog) } }
+            "catalog" -> async(result) {
+                initialize()
+                io {
+                    val rows = registry.list()
+                    rows.map(::catalog) + WplugOfficial.names.filterKeys { id -> rows.none { it.manifest.id == id } }
+                        .map { (id, title) -> mapOf("id" to id, "title" to title, "official" to true, "wplug" to true,
+                            "publisher" to "WaterWidget", "code" to "EXT", "enabled" to false, "status" to "待安装") }
+                }
+            }
+            "wplug.restore" -> async(result) {
+                val id = call.id()
+                change(id) { WplugOfficial.restore(activity, id) }
+                null
+            }
             "favorites" -> {
                 val ids = migrateBuiltinFavorites(call.argument<List<String>>("ids").orEmpty())
                 prefs.edit().putString("favorites", JSONArray(ids).toString()).apply()
@@ -117,8 +203,8 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
             }
             "enable" -> async(result) {
                 val id = call.id()
-                io { registry.setEnabled(id, call.argument<Boolean>("value") == true) }
-                systemChanged(id)
+                val enabled = call.argument<Boolean>("value") == true
+                change(id) { registry.setEnabled(id, enabled) }
                 null
             }
             "cancelTrust" -> async(result) {
@@ -129,7 +215,7 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
                 val id = call.id()
                 val capability = requireNotNull(call.argument<String>("capability"))
                 val granted = call.argument<Boolean>("granted") == true
-                io {
+                change(id) {
                     synchronized(registry) {
                         val current = registry.list().firstOrNull { it.manifest.id == id } ?: error("插件未导入")
                         val grants = if (granted) current.grants + capability else current.grants - capability
@@ -137,20 +223,20 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
                         if (!granted && capability in setOf("auth.session", "auth.daomeng", "vault.session")) host.clearSessions(id)
                     }
                 }
-                systemChanged(id)
                 null
             }
             "trust" -> async(result) {
                 val token = requireNotNull(call.argument<String>("token")) { "确认已失效，请重新选择插件" }
+                val candidate = io { registry.candidate(token) }
                 try {
-                    host.validateCandidate(token)
+                    if (candidate.manifest.executable) io { packages.validate(candidate) }
+                    else host.validateCandidate(token)
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
                     io { registry.cancel(token) }
                     throw IllegalArgumentException("插件入口校验失败，原版本可继续使用", error)
                 }
-                val record = io { registry.confirm(token, call.argument<List<String>>("grants").orEmpty().toSet()) }
-                systemChanged(record.manifest.id)
+                val record = change(candidate.manifest.id) { registry.confirm(token, call.argument<List<String>>("grants").orEmpty().toSet()) }
                 if (record.enabled) "已启用 ${record.manifest.name}" else "已保存 ${record.manifest.name}"
             }
             "watch" -> result.success(null)
@@ -171,35 +257,10 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
                 null
             }
             "open" -> async(result) {
-                val route = call.id()
-                val owner = WplugOfficial.routeOwner(route) ?: error("当前版本没有此入口")
-                io {
-                    require(WplugOfficial.enabled(activity, owner)) {
-                        "请先启用对应的官方插件"
-                    }
-                }
-                val screen = when (route) {
-                    "water.start" -> section(DashboardSection.WATER)
-                    "water.devices" -> section(DashboardSection.DEVICES)
-                    "water.tasks" -> section(DashboardSection.TASKS)
-                    "water.wallet" -> Intent(activity, WalletActivity::class.java)
-                    "water.account" -> Intent(activity, AccountsActivity::class.java)
-                    "door.open" -> section(DashboardSection.DOOR)
-                    "door.history" -> section(DashboardSection.HISTORY)
-                    else -> {
-                        check(owner == WplugOfficial.WEILAI)
-                        WeilaiActivity.intent(
-                            activity,
-                            route,
-                            ThemeSettings.mode(activity).storageValue,
-                            prefs.getBoolean("reduced", false)
-                        )
-                    }
-                }
-                activity.startActivity(screen)
+                if (!navigateBuiltin(call.id())) throw BackendFailure("invalid_module", "当前版本没有此入口")
                 null
             }
-            "import" -> openFilePicker(result)
+            "import" -> openFilePicker(result, call.argument("updateId"))
             "importGitHub" -> runImport(result) {
                 fromGitHub(requireNotNull(call.argument<String>("url")), call.argument("updateId"))
             }
@@ -212,24 +273,20 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
             }
             "wplug.rollback" -> async(result) {
                 val id = call.id()
-                io { registry.rollback(id) }
-                systemChanged(id)
+                change(id) { registry.rollback(id) }
                 null
             }
             "wplug.remove" -> async(result) {
                 val id = call.id()
-                io {
+                change(id) {
                     synchronized(registry) {
                         registry.remove(id)
-                        host.clearSessions(id)
-                        host.clearLocalData(id)
-                        if (id == WplugOfficial.WEILAI) {
-                            SessionStore(activity).clear()
-                            FavoriteStore(activity).clear()
+                        if (!WplugOfficial.known(id)) {
+                            host.clearSessions(id)
+                            host.clearLocalData(id)
                         }
                     }
                 }
-                systemChanged(id)
                 null
             }
             else -> result.notImplemented()
@@ -248,7 +305,8 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
         val manifest = record.manifest
         return mapOf(
             "id" to manifest.id, "title" to manifest.name, "publisher" to if (manifest.official) "WaterWidget" else manifest.id,
-            "status" to if (record.enabled) "已启用" else "已停用", "enabled" to record.enabled,
+            "status" to when { packages.failed(manifest.id) -> "加载失败"; record.enabled -> "已启用"; else -> "已停用" },
+            "enabled" to (record.enabled && !packages.failed(manifest.id)), "bundleHash" to record.bundleHash,
             "wplug" to true, "official" to manifest.official, "versionName" to manifest.version,
             "category" to manifest.category, "hasLogin" to (manifest.loginPage != null), "loginPage" to manifest.loginPage,
             "hasRollback" to record.hasRollback, "sourceUrl" to record.sourceUrl, "code" to "EXT",
@@ -260,7 +318,8 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
         val title = when (it.id) {
             "net.https" -> "联网访问"
             "auth.session" -> "插件登录与会话"
-            "auth.daomeng" -> "到梦空间扫码登录"
+            "official.xiqueer" -> "喜鹊儿教务功能"
+            "official.daomeng" -> "到梦空间活动与学分"
             "storage.local" -> "插件本地存储"
             "camera.scan" -> "打开扫码相机"
             "code.qr" -> "生成二维码"
@@ -304,7 +363,7 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
         )
     }
 
-    private fun systemChanged(id: String) {
+    private fun refreshSystem(id: String) {
         scope.launch(Dispatchers.IO) {
             runCatching { com.water.widget.wplug.V2Schedules(activity).reconcile(id) }
             runCatching { com.water.widget.wplug.V2WidgetRenderer(activity).refresh() }
@@ -338,15 +397,48 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
         }
     }
 
-    private fun section(page: DashboardSection) =
-        Intent(activity, ConfigActivity::class.java).putExtra("archive.section", page.name)
 
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
+    private fun readFeature(call: MethodCall, reply: MethodChannel.Result) {
+        val id = call.argument<Int>("request")
+        val task = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val address = ModuleAddress.parse(call.argument<String>("route").orEmpty(), allowQueryOnly = true)
+                val query = FeatureQuery(
+                    address = address,
+                    page = (call.argument<Int>("page") ?: 1).coerceIn(1, 9999),
+                    week = (call.argument<Int>("week") ?: 0).coerceIn(0, 60),
+                    filter = call.argument<String>("filter").orEmpty(),
+                    item = call.argument<String>("item").orEmpty(),
+                    selection = call.argument<String>("selection").orEmpty(),
+                    fresh = call.argument<Boolean>("fresh") == true,
+                    owner = call.argument<String>("owner"),
+                )
+                initialize()
+                reply.success(modules.read(query))
+            } catch (e: CancellationException) {
+                if (channel != null) reply.error("feature_cancelled", "读取已取消", null)
+                throw e
+            } catch (e: BackendFailure) {
+                reply.error(e.code, e.message, null)
+            } catch (e: Exception) {
+                reply.error("feature_read", e.localizedMessage ?: "暂时无法读取", null)
+            } finally {
+                if (id != null) featureReads.remove(id, coroutineContext[Job])
+            }
+        }
+        if (id != null) featureReads.put(id, task)?.cancel()
+        task.start()
+    }
 
     private fun async(reply: MethodChannel.Result, block: suspend () -> Any?) {
         scope.launch {
             try { reply.success(block()) }
-            catch (e: CancellationException) { throw e }
+            catch (e: CancellationException) {
+                if (channel != null) reply.error("operation_cancelled", "操作已取消", null)
+                throw e
+            }
+            catch (e: BackendFailure) { reply.error(e.code, e.message, null) }
             catch (e: Exception) { reply.error("archive", e.localizedMessage ?: "操作失败", null) }
         }
     }
@@ -363,12 +455,13 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
         }
     }
 
-    private fun openFilePicker(reply: MethodChannel.Result) {
+    private fun openFilePicker(reply: MethodChannel.Result, target: String?) {
         if (importing || importReply != null) {
             reply.error("busy", "已有插件导入操作", null)
             return
         }
         importReply = reply
+        updateTarget = target
         try {
             activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
@@ -376,14 +469,18 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
             }, 7613)
         } catch (_: android.content.ActivityNotFoundException) {
             importReply = null
+            updateTarget = null
             reply.error("picker", "设备没有可用的文件选择器", null)
         }
     }
 
     fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (screens.activityResult(requestCode, resultCode, data)) return
         if (requestCode != 7613) return
         val reply = importReply ?: return
         importReply = null
+        val target = updateTarget
+        updateTarget = null
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) {
             reply.success(null)
@@ -393,7 +490,12 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
             io {
                 require(uri.scheme == "content") { "请选择系统文件选择器提供的文件" }
                 val input = activity.contentResolver.openInputStream(uri) ?: error("无法读取所选文件")
-                input.use { preview(registry.stage(it)) }
+                val staged = input.use { registry.stage(it) }
+                if (target != null && (staged.manifest.id != target || !staged.update)) {
+                    registry.cancel(staged.token)
+                    error("所选文件不是当前插件的更新包")
+                }
+                preview(staged)
             }
         }
     }
@@ -405,21 +507,28 @@ internal class StarFieldBridge(private val activity: ConfigActivity, engine: Flu
         }
     }
 
+    private var lastSnapshot: PageData? = null
+
     fun updateSnapshot() {
-        channel?.invokeMethod("starSnapshot", activity.starSnapshot())
+        val target = channel ?: return
+        val next = snapshot()
+        if (next == lastSnapshot) return
+        lastSnapshot = next
+        target.invokeMethod("starSnapshot", next)
     }
 
     fun recoverWater() {
         channel?.invokeMethod("starRecovery", null)
     }
 
+    fun locationPermissionResult(code: Int) = screens.permissionResult(code)
+
     fun close() {
+        screens.close()
         channel?.setMethodCallHandler(null)
         channel = null
+        featureReads.clear()
         scope.cancel()
     }
 
-    private companion object {
-        val doorActions = setOf("doorBinding", "doorPermission", "doorBluetooth", "doorOpen")
-    }
 }

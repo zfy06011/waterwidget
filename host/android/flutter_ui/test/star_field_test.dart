@@ -6,7 +6,7 @@ import 'package:flutter/rendering.dart' show RenderCustomPaint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_ui/archive/archive_entry.dart';
 import 'package:flutter_ui/catalog_controller.dart';
-import 'package:flutter_ui/star_field.dart';
+import 'fixtures/legacy/star_field.dart';
 import 'package:flutter_ui/star_field_motion.dart' show StarPalette;
 
 const water = [
@@ -61,6 +61,44 @@ void main() {
   tearDown(
     () => messenger.setMockMethodCallHandler(CatalogController.channel, null),
   );
+
+  testWidgets('built-in Xiqueer opens its native timetable from Star Field', (
+    tester,
+  ) async {
+    final opened = <Object?>[];
+    messenger.setMockMethodCallHandler(CatalogController.channel, (call) async {
+      switch (call.method) {
+        case 'bootstrap':
+          return {
+            'books': [
+              plugin('builtin.xiqueer', '喜鹊儿', [
+                const ArchiveFeature('xiqueer.timetable', '我的课表', ''),
+              ]),
+            ],
+            'reduced': true,
+            'starExpanded': ['builtin.xiqueer'],
+          };
+        case 'catalog':
+          return [];
+        case 'open':
+          opened.add(call.arguments);
+      }
+      return null;
+    });
+    await tester.pumpWidget(const StarFieldApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('我的课表').hitTestable());
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('查看全部 1').hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.text('登录此插件'), findsNothing);
+    await tester.tap(find.text('我的课表').hitTestable());
+    await tester.pumpAndSettle();
+    expect(opened, [
+      {'id': 'xiqueer.timetable', 'reduced': true},
+      {'id': 'xiqueer.timetable', 'reduced': true},
+    ]);
+  });
 
   testWidgets(
     'all seven search destinations read the native business snapshot',

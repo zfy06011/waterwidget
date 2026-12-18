@@ -45,6 +45,7 @@ internal data class WplugManifest(
     val official: Boolean,
     val auth: WplugAuth?,
     val runtime: WplugV2? = null,
+    val executable: Boolean = false,
 ) {
     val requestedGrants: Set<String> get() = capabilities.mapTo(linkedSetOf()) { it.id }
     val requiredGrants: Set<String> get() = capabilities.filter { it.required }.mapTo(linkedSetOf()) { it.id }
@@ -76,7 +77,8 @@ internal data class WplugBundle(val manifest: WplugManifest, val script: String,
             ZipInputStream(ByteArrayInputStream(archive), Charsets.UTF_8).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    val limit = limits[entry.name] ?: WplugV2.fileLimit(entry.name)
+                    val limit = if (entry.name == "backend.dex") 4 * 1024 * 1024
+                        else limits[entry.name] ?: WplugV2.fileLimit(entry.name)
                     checkBundle(!entry.isDirectory && limit != null && entry.name !in files && files.size < 96) {
                         "插件包包含意外或重复的文件"
                     }
@@ -86,7 +88,8 @@ internal data class WplugBundle(val manifest: WplugManifest, val script: String,
                     zip.closeEntry()
                 }
             }
-            if ("manifest.json" in files) readV2(files, archive, officialSigners)
+            if ("backend.dex" in files) readOfficial(files, archive, officialSigners)
+            else if ("manifest.json" in files) readV2(files, archive, officialSigners)
             else {
                 checkBundle(files.keys == limits.keys && archive.size <= 2 * 1024 * 1024) { "旧插件包格式无效" }
                 val manifestBytes = files.getValue("plugin.json")
@@ -115,6 +118,31 @@ internal data class WplugBundle(val manifest: WplugManifest, val script: String,
             throw WplugException("插件包格式无效")
         } catch (_: IOException) {
             throw WplugException("无法读取插件包")
+        }
+
+        private fun readOfficial(files: Map<String, ByteArray>, archive: ByteArray, signers: Map<String, String>): WplugBundle {
+            checkBundle(files.keys == setOf("plugin.json", "backend.dex", "signature.ed25519")) { "官方插件内容不完整" }
+            val raw = files.getValue("plugin.json")
+            val json = parseObject(decodeUtf8(raw))
+            val key = Base64.getDecoder().decode(json.string("signerPublicKey", 64))
+            val signature = files.getValue("signature.ed25519")
+            val id = json.string("id", 100)
+            val fingerprint = wplugSha256(key)
+            checkBundle(signers[id] == fingerprint && fingerprint == WplugOfficial.BUNDLED_SIGNER &&
+                WplugOfficial.known(id) && key.size == 44 &&
+                key.copyOfRange(0, spkiPrefix.size).contentEquals(spkiPrefix) &&
+                signature.size == Ed25519.SIGNATURE_SIZE &&
+                Ed25519.verify(signature, 0, key, spkiPrefix.size, raw, 0, raw.size)) { "官方插件签名无效" }
+            val dex = files.getValue("backend.dex")
+            checkBundle(json.opt("schemaVersion") == 3 && json.remove("hostApi") == 1 &&
+                json.string("entrySha256", 64) == wplugSha256(dex) && dex.size >= 112 &&
+                dex.copyOfRange(0, 4).contentEquals("dex\n".toByteArray())) { "插件接口或内容校验失败" }
+            json.put("schemaVersion", 1)
+            val manifest = parseManifest(json, fingerprint, signers)
+            val grant = setOf(WplugOfficial.capability(id))
+            checkBundle(manifest.official && manifest.requiredGrants == grant && manifest.requestedGrants == grant &&
+                manifest.pages.map { it.id }.toSet() == WplugOfficial.pages(id)) { "官方能力或入口不匹配" }
+            return WplugBundle(manifest.copy(executable = true), "", archive, mapOf("backend.dex" to dex))
         }
 
         private fun readV2(files: Map<String, ByteArray>, archive: ByteArray, signers: Map<String, String>): WplugBundle {

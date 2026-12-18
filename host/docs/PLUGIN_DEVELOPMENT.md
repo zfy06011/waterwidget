@@ -1,6 +1,8 @@
 # 开发 WaterWidget 免安装插件
 
-插件由签名的 `.wplug` 包交付。用户在星域选择「添加插件」，粘贴公开 GitHub 仓库、发行版或 `.wplug` 资产链接，也可以选择本地文件。确认作者和能力后，应用在自己的目录中启用插件。新插件用 Runtime V2。旧 APK 和 V1 插件的协议见文末。
+本指南介绍第三方脚本插件。新扩展使用 Runtime V2，在「我的 → 管理」选择「本地导入」或「GitHub 导入」，核对发布者、版本和权限后确认。旧 APK 和 V1 协议见文末。
+
+维护星域 v66 的五个官方插件请使用[官方插件构建与维护](OFFICIAL_PLUGINS.md)。官方包携带经过签名的原生后端，普通脚本包使用独立的沙箱。两类包同用 `.wplug` 扩展名，打包工具和信任范围不同。
 
 ## 从 V2 示例开始
 
@@ -53,7 +55,7 @@ https://github.com/OWNER/REPO/releases/download/v1.0.0/scan-journal-v2.wplug
 | 短信登录、设备与充值 | [蔚来校园](../../plugins/weilai-campus/v2/)，设备控制及充值需要二期 v43 |
 | 取水与蓝牙门锁 | [慧生活](../../plugins/huilife/v2/)和[宿舍门禁](../../plugins/dorm-door/v2/)，需要三期 v44；本机设备权限需要宿主信任的发布者 |
 | 每日积分计划和桌面状态 | [慧生活](../../plugins/huilife/v2/)，需要四期 v45 |
-| 展示登录二维码、核验会话、浏览公开活动 | [到梦空间](../../plugins/daomeng-space/v2/)，需要五期 v46 |
+| 展示登录二维码、核验会话、浏览公开活动 | [到梦空间](../../plugins/daomeng-space/v2/)，v46 历史示例，v66 不再接受此旧 ID |
 
 使用 `network.request` 时传清单中声明的操作名。宿主按授权执行 HTTPS 请求，登录令牌由宿主加密保管，`vault.status` 和 `vault.clear` 查询和清理该插件的会话。用户需确认 POST 和敏感操作。完整声明见 [Runtime V2 架构](RUNTIME_V2_ARCHITECTURE.md)。
 
@@ -64,6 +66,8 @@ https://github.com/OWNER/REPO/releases/download/v1.0.0/scan-journal-v2.wplug
 3. 涉及登录、相机、付款、设备和后台任务时，用本人账号及已获授权的设备完成真机验证，并记录服务端结果。[当前真机验收清单](STAR_FIELD.md#runtime-v2-进度)
 
 ## V1 兼容参考
+
+以下官方入口包和导入步骤适用于历史宿主。v66 会把原三个官方入口包迁移到 WPlug v3，并停用旧版到梦空间的导入路径。
 
 旧独立 APK 的接口见 [AIDL 历史协议](../plugin-api/README.md)。V1 示例在 [plugins/offline-example/v1](../../plugins/offline-example/v1/)，用 `host/tools/wplug.py pack` 打包。旧 APK 迁为 `.wplug` 后，用户从新插件详情重新登录。
 

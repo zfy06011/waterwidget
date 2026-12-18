@@ -37,11 +37,11 @@ public class AccountStore {
     public static synchronized Account getCurrent(Context ctx) {
         ensureMigrated(ctx);
         String curPhone = sp(ctx).getString(KEY_CURRENT, "");
-        for (Account a : list(ctx)) {
+        List<Account> all = list(ctx);
+        for (Account a : all) {
             if (a.phone.equals(curPhone)) return a;
         }
         // 当前指向的账户不存在了，回退到第一个
-        List<Account> all = list(ctx);
         if (!all.isEmpty()) {
             setCurrent(ctx, all.get(0).phone);
             return all.get(0);

@@ -39,6 +39,7 @@ test-results/
 *.aab
 *.idsig
 *.wplug
+!/host/android/src/main/assets/builtin-wplug/*.wplug
 *.iml
 *.log
 __pycache__/

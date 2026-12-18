@@ -7,6 +7,8 @@ WaterWidget 源码仓库对外可见。发现项目泄露真实凭据、账户�
 - `host/android/secrets.properties.example` 是公开样例。本地服务配置保存在 Git 忽略的 `host/android/secrets.properties`，或用 `-PwaterwidgetServiceConfigFile` 指向工作区外的配置。
 - APK 的签名密钥库和口令由构建环境提供，也可使用本地的 `host/signing.local.psd1` 指定密钥库。证书 SHA-256 指纹可以用于核验安装包身份。
 - `.wplug` 发布者的 Ed25519 私钥保存在 Git 忽略的 `host/signing/` 或受控签名环境中。打包时显式传入密钥路径。宿主的 `WPLUG_OFFICIAL_FINGERPRINT` 只接收发布者公钥的 SHA-256 指纹。
+- v66 的官方插件包含与宿主同进程运行的代码。发布者私钥和 APK 签名材料分开保管。给第三方脚本授权不会授予官方后端的加载权限。
+- 官方插件包本身也可能包含本机服务配置。请勿上传本机 `.wplug`、测试夹具及插件构建目录。
 - 网关和部分客户端参数会编译进 APK。为公开构建选择可公开分发的客户端配置，私人配置和含有这些配置的 APK 留在本地。
 - CI 的验证作业使用样例配置。打发行标签前，单独审查发行配置、签名和附件内容。
 

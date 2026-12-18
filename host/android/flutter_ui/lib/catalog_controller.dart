@@ -13,6 +13,7 @@ class CatalogController extends ChangeNotifier {
   static const channel = MethodChannel('waterwidget/archive');
   List<ShelfEntry> builtin = const [];
   List<ShelfEntry> extensions = const [];
+  bool catalogReady = false;
   List<String> favorites = const [];
   ThemeMode theme = ThemeMode.system;
   bool reduced = false;
@@ -30,6 +31,7 @@ class CatalogController extends ChangeNotifier {
   int _generation = 0;
   Map<Object?, Object?> snapshot = const {};
   bool recoverWater = false;
+  String? requestedModule;
   bool power = false;
   String intensity = 'normal';
   Set<String> expanded = {};
@@ -45,14 +47,24 @@ class CatalogController extends ChangeNotifier {
     ...builtin,
     ...extensions.where((b) => b.status != '待安装'),
   ];
-  ShelfEntry? book(String id) =>
-      [...builtin, ...extensions].where((b) => b.id == id).firstOrNull;
+  ShelfEntry? book(String id) {
+    for (final b in builtin) {
+      if (b.id == id) return b;
+    }
+    for (final b in extensions) {
+      if (b.id == id) return b;
+    }
+    return null;
+  }
+
   static String keyFor(String book, [String? feature]) =>
       feature == null ? book : '$book|$feature';
 
   Future<void> _event(MethodCall call) async {
     if (!_alive) return;
-    if (call.method == 'starSnapshot' && call.arguments is Map) {
+    if (call.method == 'moduleRoute' && call.arguments is String) {
+      requestedModule = call.arguments as String;
+    } else if (call.method == 'starSnapshot' && call.arguments is Map) {
       snapshot = Map<Object?, Object?>.from(call.arguments as Map);
     } else if (call.method == 'starRecovery') {
       recoverWater = true;
@@ -143,7 +155,9 @@ class CatalogController extends ChangeNotifier {
     try {
       final list = await channel.invokeListMethod<Object?>('catalog');
       if (!_alive || current != _generation) return;
-      extensions = _readBooks(list ?? []);
+      final entries = _readBooks(list ?? []);
+      extensions = entries;
+      catalogReady = true;
       catalogError = null;
       final known = books.map((b) => b.id).toSet();
       final remaining = favorites
@@ -251,7 +265,9 @@ class CatalogController extends ChangeNotifier {
   }) async {
     final result = await channel.invokeMapMethod<Object?, Object?>(
       url == null ? 'import' : 'importGitHub',
-      url == null ? null : {'url': url, 'updateId': ?updateId},
+      url == null && updateId == null
+          ? null
+          : {'url': ?url, 'updateId': ?updateId},
     );
     return result?.map((key, value) => MapEntry(key.toString(), value));
   }
@@ -275,6 +291,12 @@ class CatalogController extends ChangeNotifier {
     _invalidatePluginCards();
     await refreshExtensions();
     return message;
+  }
+
+  Future<void> restorePlugin(String id) async {
+    await channel.invokeMethod<void>('wplug.restore', {'id': id});
+    _invalidatePluginCards(id);
+    await refreshExtensions();
   }
 
   Future<void> removePlugin(String id) async {

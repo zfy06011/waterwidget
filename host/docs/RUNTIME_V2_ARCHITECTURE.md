@@ -1,5 +1,7 @@
 # WaterWidget Runtime V2 架构
 
+本文记录第三方脚本运行环境和 v42–v46 的历史开发。星域 v66 的五个官方后端采用[独立签名的 WPlug v3 包](OFFICIAL_PLUGINS.md)，仍与 Runtime V2 扩展共用插件目录。
+
 基准为 `feature/wplug-runtime` 的 `c979c81`。Flutter 星域负责目录、入口和转场。V2 包交付插件自己的 HTML、CSS、脚本和离线资源。V1 插件仍可通过既有协议使用。
 
 开发分支 `feature/runtime-v2` 已走到第五期。每期成果、测试包和真机状态见[星域进度](STAR_FIELD.md#runtime-v2-进度)。新插件从[开发指南](PLUGIN_DEVELOPMENT.md)入手。

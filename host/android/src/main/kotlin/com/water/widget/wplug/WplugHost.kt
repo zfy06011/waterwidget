@@ -1,7 +1,6 @@
 package com.water.widget.wplug
 
 import android.content.Context
-import android.os.SystemClock
 import com.water.widget.ble.KeystoreSecretCipher
 import com.water.widget.wplug.runtime.WplugSandbox
 import kotlinx.coroutines.Dispatchers
@@ -14,10 +13,6 @@ internal class WplugHost(private val context: Context, private val store: WplugS
     private val sessions = context.getSharedPreferences("wplug_sessions", Context.MODE_PRIVATE)
     private val localData = context.getSharedPreferences("wplug_local_data", Context.MODE_PRIVATE)
     private val cipher = KeystoreSecretCipher("waterwidget_wplug_sessions")
-    private val challenges = mutableMapOf<String, DaomengChallenge>()
-
-    private data class DaomengChallenge(val id: String, val qr: String, val expiresAt: Long)
-
     private fun sessionKey(manifest: WplugManifest): String =
         "${manifest.id}:${manifest.fingerprint}:${manifest.auth?.hashCode() ?: 0}"
 
@@ -27,7 +22,6 @@ internal class WplugHost(private val context: Context, private val store: WplugS
     }
 
     fun clearSessions(id: String) {
-        synchronized(challenges) { challenges.keys.removeAll { it.startsWith("$id:") } }
         val names = sessions.all.keys.filter { it.startsWith("$id:") }
         val editor = sessions.edit()
         names.forEach(editor::remove)
@@ -71,9 +65,6 @@ internal class WplugHost(private val context: Context, private val store: WplugS
         require(action == null || action.length <= 128) { "无效的页面操作" }
         require(fields.size <= 16 && fields.all { it.key.length <= 48 && it.value.length <= 2048 }) { "表单过大" }
         val event = JSONObject().put("page", page).put("action", action ?: JSONObject.NULL)
-        if (manifest.id == DAOMENG && page == manifest.loginPage && action?.startsWith("daomeng.") == true) {
-            return withContext(Dispatchers.IO) { daomeng(record, action) }
-        }
         val authAction = action == "host.login" || action == "host.logout"
         if (authAction) {
             require(page == manifest.loginPage && canAuthenticate(record)) { "请先授予此插件登录能力" }
@@ -217,8 +208,7 @@ internal class WplugHost(private val context: Context, private val store: WplugS
         JSONObject().put("value", data.opt(key) ?: JSONObject.NULL)
     }
 
-    private fun canAuthenticate(record: WplugRecord) = "auth.session" in record.grants ||
-        (record.manifest.id == DAOMENG && "auth.daomeng" in record.grants)
+    private fun canAuthenticate(record: WplugRecord) = "auth.session" in record.grants
 
     private fun saveSession(record: WplugRecord, token: String, uid: String) {
         val value = cipher.encrypt(JSONObject().put("token", token).put("uid", uid).toString())
@@ -226,82 +216,6 @@ internal class WplugHost(private val context: Context, private val store: WplugS
             requireActive(record)
             check(sessions.edit().putString(sessionKey(record.manifest), value).commit()) { "无法保存登录会话" }
         }
-    }
-
-    /** Uses the provider's browser-side challenge. The user scans with the official app. */
-    private fun daomeng(record: WplugRecord, action: String): Map<String, Any?> {
-        val manifest = record.manifest
-        requireActive(record)
-        require("auth.daomeng" in record.grants && "net.https" in record.grants &&
-            DAOMENG_DOMAIN in manifest.domains) { "请授予到梦空间联网和扫码登录能力" }
-        val key = sessionKey(manifest)
-        fun endpoint(path: String) = WplugNetwork.destination("https://$DAOMENG_DOMAIN$path", setOf(DAOMENG_DOMAIN))
-        var message = "请用到梦空间官方 App 扫码，再返回确认。"
-        var qr: String? = null
-        when (action) {
-            "daomeng.begin" -> {
-                val result = WplugNetwork.request(endpoint("/scan_login/getSecurityId")).body as? JSONObject
-                val challenge = result?.optJSONObject("result") ?: error("到梦空间未返回二维码，请重试")
-                val id = challenge.optString("securityId")
-                require(id.matches(Regex("[A-Fa-f0-9]{32}"))) { "二维码已失效，请重新获取" }
-                // The backend returns the mobile-app destination. Only trusted provider hosts enter the QR.
-                val launch = (challenge.optString("url").takeIf { it.startsWith("http://") }
-                    ?.replaceFirst("http://", "https://") ?: challenge.optString("url"))
-                val allowedHosts = setOf(DAOMENG_DOMAIN, "5idream.net", "apph5.5idream.net")
-                val destination = WplugNetwork.destination(launch, allowedHosts)
-                val uri = destination.newBuilder().setQueryParameter("securityId", id).build()
-                val content = JSONObject().put("qrCode", uri.toString()).put("qrType", "4").toString()
-                qr = content
-                synchronized(challenges) { challenges[key] = DaomengChallenge(id, content, SystemClock.elapsedRealtime() + 120_000) }
-            }
-            "daomeng.poll" -> {
-                val challenge = synchronized(challenges) { challenges[key] }
-                    ?.takeIf { it.expiresAt > SystemClock.elapsedRealtime() } ?: error("二维码已失效，请重新获取")
-                val polling = endpoint("/scan_login/rollPoling").newBuilder()
-                    .addQueryParameter("securityId", challenge.id).addQueryParameter("callback", "waterwidgetLogin").build()
-                val result = WplugNetwork.request(polling, jsonp = "waterwidgetLogin").body as? JSONObject
-                val token = result?.opt("result") as? String
-                if (token.isNullOrBlank() || token == "dummy" || result?.optString("code") in setOf("500", "90000017")) {
-                    message = "尚未完成扫码，请在官方 App 确认。"
-                    qr = challenge.qr
-                } else {
-                    require(token.length <= 4096 && token.all { it.isLetterOrDigit() || it in "-_." }) { "登录服务返回无效" }
-                    val validate = endpoint("/token/checkToken").newBuilder().addQueryParameter("token", token).build()
-                    val profile = WplugNetwork.request(validate).body as? JSONObject
-                    require(profile?.optString("code") == "100" && profile.optJSONObject("result") != null) { "账号会话验证失败" }
-                    saveSession(record, token, "")
-                    synchronized(challenges) { challenges.remove(key) }
-                    message = "登录成功"
-                }
-            }
-            "daomeng.profile" -> {
-                val token = session(manifest)?.optString("token") ?: error("请先完成扫码登录")
-                val response = WplugNetwork.request(endpoint("/token/checkToken").newBuilder()
-                    .addQueryParameter("token", token).build()).body as? JSONObject
-                val profile = response?.optJSONObject("result")
-                if (response?.optString("code") != "100" || profile == null) {
-                    clearSessions(manifest.id)
-                    message = "登录已失效，请重新扫码。"
-                } else {
-                    val school = profile.optString("schoolname", profile.optString("collegeName"))
-                    message = if (school.isEmpty()) "已通过到梦空间账户验证" else "学校：${school.take(100)}"
-                }
-            }
-            else -> error("无效的登录操作")
-        }
-        requireActive(record)
-        val blocks = mutableListOf(mapOf("type" to "status", "text" to message))
-        qr?.let {
-            blocks += mapOf("type" to "qr", "text" to it)
-            blocks += mapOf("type" to "button", "text" to "我已扫码", "action" to "daomeng.poll")
-        }
-        if (session(manifest) != null) {
-            if (action != "daomeng.profile") blocks += mapOf("type" to "button", "text" to "核验账号", "action" to "daomeng.profile")
-            blocks += mapOf("type" to "button", "text" to "退出登录", "action" to "host.logout")
-        } else if (qr == null) {
-            blocks += mapOf("type" to "button", "text" to "获取登录二维码", "action" to "daomeng.begin")
-        }
-        return mapOf("title" to "到梦空间账号", "blocks" to blocks, "signedIn" to (session(manifest) != null))
     }
 
     private fun cleanJson(value: Any?, secret: String, depth: Int): Any? {
@@ -331,8 +245,6 @@ internal class WplugHost(private val context: Context, private val store: WplugS
     }
 
     companion object {
-        private const val DAOMENG = "org.waterwidget.daomeng"
-        private const val DAOMENG_DOMAIN = "www.5idream.net"
         private val privateField = Regex(".*(token|cookie|authorization|password|secret).*")
     }
 }

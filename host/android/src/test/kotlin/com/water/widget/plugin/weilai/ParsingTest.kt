@@ -5,6 +5,7 @@ import com.water.widget.plugin.weilai.model.DeviceType
 import com.water.widget.plugin.weilai.model.OrderStatus
 import com.water.widget.plugin.weilai.model.PaymentStatus
 import com.water.widget.plugin.weilai.repository.DeviceRepository
+import com.water.widget.plugin.weilai.repository.NearbyDeviceResponse
 import com.water.widget.plugin.weilai.repository.OrderRepository
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -139,7 +140,7 @@ class ParsingTest {
                     ),
                 ),
         )
-        val devices = deviceRepo().parseRoomDevices(response, DeviceType.WASHER)
+        val devices = parseWashDevices(response)
         assertEquals(2, devices.size)
         assertEquals(setOf("INROOM1", "NOROOM1"), devices.mapNotNull { it.deviceCode }.toSet())
     }
@@ -150,8 +151,12 @@ class ParsingTest {
             "data",
             JSONObject().put("roomDevices", org.json.JSONArray()),
         )
-        assertEquals(0, deviceRepo().parseRoomDevices(response, DeviceType.WASHER).size)
+        assertEquals(0, parseWashDevices(response).size)
     }
+
+    private fun parseWashDevices(response: JSONObject) = NearbyDeviceResponse.read(
+        response.toString().reader(), DeviceType.WASHER, true, deviceRepo()::parseDevice,
+    ).second
 
     // ---- 订单状态 ----
 

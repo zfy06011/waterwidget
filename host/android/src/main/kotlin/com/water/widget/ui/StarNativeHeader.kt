@@ -13,6 +13,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -31,7 +33,7 @@ internal fun StarNativeHeader(
             action()
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium,
+            Text(title, modifier = Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold, color = colors.onSurface)
             Canvas(Modifier.padding(start = 8.dp).size(46.dp, 34.dp)) {
                 val tint = colors.primary
@@ -54,9 +56,7 @@ internal fun StarNativeHeader(
 
 @Composable
 internal fun StarBackButton(onBack: () -> Unit) {
-    TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 8.dp)) {
-        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("返回")
+    FilledTonalIconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", modifier = Modifier.size(20.dp))
     }
 }

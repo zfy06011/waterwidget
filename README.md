@@ -1,60 +1,48 @@
-# WaterWidget
+# WaterWidget · 星域 v74
 
-Android 校园服务客户端。普通版和星域测试版都使用 Flutter 星域界面。星域「添加插件」支持从公开 GitHub 发行版或本地文件导入签名的 `.wplug`，插件直接在应用内启用。
+公开源码仅包含源文件与界面资源。签名插件、安装包及私有配置留在本机。到梦空间客户端参数通过构建环境变量 DM_AES_KEY、DM_AES_IV、DM_DES_KEY、DM_DATA_KEY 注入，缺少配置时相关登录功能不可用。
 
-## 当前进度
+校园服务 Android 客户端。五个官方插件共提供 36 个功能入口，Flutter 负责界面和动效，Android 宿主负责插件加载、权限和系统服务。
 
-`feature/runtime-v2` 已完成五期开发，最新本地交付为 **星域 v46 测试 APK**和**到梦空间 V2 2.0.0**。蔚来校园、慧生活和宿舍门禁也已有 V2 测试包。v46 与 v45 同包名、同签名，可与普通版并存。实际覆盖安装和账号、设备、支付等流程待真机验收。本仓库提供 Runtime V2 源码，真机验收仍待完成。[五期进度、交付位置和真机验收清单](host/docs/STAR_FIELD.md)
+## 安装和使用
 
-## 界面
+星域测试版使用 `com.water.widget.clientfix`，版本码 74，版本名 `5.7.0-v34.4.27-archive`，适用于 Android 13 及以上 ARM64 设备。v74 与 v73 测试版同签名，可覆盖安装。请勿先卸载。普通版包名为 `com.water.widget`，数据与测试版分开。
 
-每颗星卡独立展开，可设置两个快捷功能。界面支持深浅主题、减少动效、省电及三档背景粒子强度。安装适用 Android 13（API 33）及以上、arm64-v8a。
+APK 自带慧生活、一休门锁、喜鹊儿、蔚来校园和到梦空间。在「星域 → 插件管理」或「我的 → 管理」启停插件，或点「⋮」查看信息、从文件更新和移除。移除官方插件会保留数据，可重新安装 APK 随附的版本。旧版到梦空间扩展由宿主迁移，账号核验与恢复步骤见[官方插件说明](host/docs/OFFICIAL_PLUGINS.md#信任和数据)。
 
-独立星域测试版使用 `com.water.widget.clientfix`，普通版使用 `com.water.widget`。[界面预览与验收](host/docs/STAR_FIELD.md)
+[v74 会话与成绩](host/android/flutter_ui/README.md#v74-会话与成绩) 修正了短暂失焦触发的重新读取，支持成绩失败后切换学期、到梦空间账号登录并授权我的活动。
 
-## 工程结构
+[v73 附近设备](host/android/flutter_ui/README.md#v73-附近设备) 先按楼栋和楼层分组，再分页。网格和列表均显示原始设备编号。
 
-| 路径 | 内容 |
-| --- | --- |
-| [项目文件规范](AGENTS.md) | 文件归属、签名材料、归档和清理规则 |
-| [host/android/](host/android/) | Android 宿主、业务界面、Gradle Wrapper 及回归测试 |
-| [host/android/flutter_ui/](host/android/flutter_ui/) | Flutter 星域界面、宿主桥接客户端和界面回归 |
-| [plugins/](plugins/) | 一个插件一个文件夹，V2 和 V1 源码分别放在该插件的 v2 和 v1 目录 |
-| [插件开发指南](host/docs/PLUGIN_DEVELOPMENT.md) | V2 插件结构、签名打包和 GitHub Release 导入 |
-| [V2 架构](host/docs/RUNTIME_V2_ARCHITECTURE.md) | 插件运行、通用能力及五期技术记录 |
-| [星域构建与验收](host/docs/STAR_FIELD.md) | 当前进度、安装顺序与真机待验项目 |
-| [旧 AIDL 协议](host/plugin-api/README.md) | 独立 APK 示例及旧协议参考 |
-| [书架版 v31 存档](host/docs/archive/bookshelf-v31/) | 历史实现记录与截图 |
-| [安全与隐私](SECURITY.md) | 配置、签名、日志和公开附件的处理 |
+[v72 插件功能页](host/android/flutter_ui/README.md#v72-插件功能页) 更新五个插件内的 32 个功能页。星域首页、插件详情、底栏以及以下四个教务页面保持原样。
 
-本机插件签名材料放在 `host/signing/`，其他 Git 工作树放在 `host/worktrees/`。历史 APK、设计原稿和各期交付保存在 `archive/`。这些目录由 Git 忽略，发布前按 [安全与隐私](SECURITY.md) 核对附件。
+[v71 喜鹊儿课程签到](host/android/flutter_ui/README.md#v71-喜鹊儿课程签到) 默认显示今日签到，点右上角「本周课程」按日期查看。定位签到需本人确认，提交后可核对考勤。
 
-## 本地构建
+[v70 喜鹊儿考试安排](host/android/flutter_ui/README.md#v70-喜鹊儿考试安排) 默认进入清单，点右上角「月历」按日期查看考试。[v69 喜鹊儿学业成绩](host/android/flutter_ui/README.md#v69-喜鹊儿学业成绩) 默认显示学期总览，点右上角「对比」查看两学期差值。[v68 喜鹊儿课表](host/android/flutter_ui/README.md#v68-喜鹊儿课表) 默认显示周表，点击日期进入单日时间轴。保留 [v67 逐页检查记录](host/docs/V67_UI.md)。本机交付目录为 `archive/runtime-v2-deliveries/dynamic-dock-v34.4.27/`，其中 `index.html` 为离线图册。交付目录和签名材料由本机保存。没有连接手机，本版的覆盖安装、设备端插件加载和真实账号迁移待验。[构建和验收记录](host/docs/STAR_FIELD.md)
 
-使用 JDK 21、Android SDK（compile SDK 37、Build Tools 36.0.0、NDK 28.2.13676358、CMake 3.22.1）、Flutter 3.47.7 和 PowerShell 7。将 `JAVA_HOME`、`ANDROID_HOME` 配好，并将 Flutter 加到 PATH 或设置 `FLUTTER_ROOT`。
+## 工程导航
 
-离线验证可以直接指定 [配置模板](host/android/secrets.properties.example)。访问实际服务时，使用放在 `host/android/secrets.properties` 中的授权配置，或用 `-PwaterwidgetServiceConfigFile=<路径>` 指定文件。
+| 工作 | 从这里开始 |
+|---|---|
+| 修改五个插件 | [插件源码与入口表](plugins/README.md) |
+| 修改 Android 宿主 | [宿主说明](host/android/README.md) · [桥接层](host/android/src/main/kotlin/com/water/widget/flutter/) |
+| 修改星卡、底栏和页面 | [Flutter 界面](host/android/flutter_ui/README.md) |
+| 打包和核验官方插件 | [WPlug v3 构建步骤](host/docs/OFFICIAL_PLUGINS.md#构建) |
+| 开发第三方扩展 | [Runtime V2 开发指南](host/docs/PLUGIN_DEVELOPMENT.md) · [架构](host/docs/RUNTIME_V2_ARCHITECTURE.md) |
+| 查找旧版资料 | [历史 AIDL 协议](host/plugin-api/README.md) · [书架版 v31](host/docs/archive/bookshelf-v31/) |
+| 管理本地文件和凭据 | [文件规范](AGENTS.md) · [安全与隐私](SECURITY.md) |
+
+## 构建和测试
+
+使用 PowerShell 7、JDK 21、Flutter 3.47.7 和[宿主要求的 Android SDK](host/android/README.md#android-sdk-依赖)。先在 `host/android/flutter_ui` 准备依赖并检查前端。
 
 ```powershell
-# Flutter 静态检查与界面测试
-Push-Location host/android/flutter_ui
 flutter pub get
-flutter analyze --no-pub lib test
-flutter test --no-pub
-Pop-Location
-
-# Android 普通版单测及本机调试 APK，使用示例服务配置
-Push-Location host/android
-.\gradlew.bat '-PwaterwidgetServiceConfigFile=secrets.properties.example' :app:testDebugUnitTest :app:assembleDebug
-Pop-Location
-
-# Release 方式构建独立星域测试包，需要对应的本机签名配置
-pwsh -File ./host/build.ps1 -ArchiveUi
+flutter analyze --no-pub lib test benchmark design_preview
+flutter test --no-pub --concurrency=2 --reporter expanded test
 ```
 
-Gradle 的 APK 默认输出到 `host/android/app/build/outputs/apk/`，`host/build.ps1` 另外把宿主 APK 复制到 `host/dist/`。验收后按 [星域交付说明](host/docs/STAR_FIELD.md#本地交付位置)整理归档。
-
-APK 签名构建用 `ANDROID_KEYSTORE_PATH`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 或本地 `host/signing.local.psd1`。覆盖既有安装时核对对应的包名、版本码和签名。详情见 [Android 说明](host/android/README.md) 与 [Flutter 模块](host/android/flutter_ui/README.md)。
+本次 v74 将喜鹊儿和到梦空间升级到 3.0.1，其他三个签名插件与 v73 相同。全新构建时，先编译插件并用发布者私钥签出五个包，再单独构建宿主。两步之间不要执行 `clean`。仅运行旧的 `host/build.ps1 -ArchiveUi` 不会生成这五个包。具体参数、测试夹具和检查命令见[官方插件构建与维护](host/docs/OFFICIAL_PLUGINS.md)。
 
 ## 许可
 

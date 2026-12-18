@@ -53,6 +53,7 @@ flutter:
     - shaders/analytic_glass.frag
   assets:
     - assets/licenses/
+    - assets/observatory/
     - assets/fonts/OFL-SourceHanSerif.txt
     - assets/fonts/OFL-IBM-Plex-Mono.txt
   fonts:

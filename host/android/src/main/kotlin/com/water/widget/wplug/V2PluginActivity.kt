@@ -13,7 +13,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
@@ -237,7 +236,7 @@ internal class V2PluginActivity : ComponentActivity(), V2UiActions {
     }
 
     private fun unavailable(message: String) {
-        setContentView(TextView(this).apply { text = message; setPadding(32, 96, 32, 48) })
+        showPluginHostScreen("插件暂不可用", message)
     }
 
     private fun closeWebView() {

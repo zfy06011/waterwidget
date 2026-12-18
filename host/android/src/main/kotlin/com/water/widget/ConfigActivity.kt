@@ -15,7 +15,6 @@ import android.provider.Settings
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import androidx.fragment.app.FragmentActivity
-import com.water.widget.ble.DoorFailure
 import com.water.widget.flutter.StarFieldBridge
 import io.flutter.embedding.android.FlutterEngineConfigurator
 import io.flutter.embedding.android.FlutterFragment
@@ -64,7 +63,7 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
         private const val KEY_BLE_REQUEST_IN_FLIGHT = "ble_request_in_flight"
     }
 
-    private val viewModel: DashboardViewModel by viewModels()
+    internal val viewModel: DashboardViewModel by viewModels()
     private val archiveSection: DashboardSection?
         get() = intent.getStringExtra("archive.section")?.let { value ->
             val route = DashboardSection.entries.firstOrNull { it.name == value } ?: return@let null
@@ -74,7 +73,7 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
         }
 
     /** 宿舍特供版：首页门锁开关。内置绑定，不依赖任何账号登录。 */
-    private val dormDoorViewModel: DormDoorViewModel by viewModels {
+    internal val dormDoorViewModel: DormDoorViewModel by viewModels {
         DormDoorViewModel.factory(application)
     }
     private var bleRequestInFlight = false
@@ -90,6 +89,7 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
     ) { dormDoorViewModel.refresh() }
     private val ui = Handler(Looper.getMainLooper())
     private var scoreGeneration = 0
+    private var refreshGeneration = 0
     private var historyGeneration = 0
     private var hasLoadedHistory = false
     private var deviceSyncGeneration = 0
@@ -97,9 +97,9 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
     private var starBridge: StarFieldBridge? = null
     private var starRecovery = false
     private var starSetting: String? = null
-    private var recentBills = emptyList<Map<String, String>>()
-    private var recentBillsMessage: String? = null
-    private var recentBillOwner: String? = null
+    internal var recentBills = emptyList<Map<String, String>>()
+    internal var recentBillsMessage: String? = null
+    internal var recentBillOwner: String? = null
     private val starFragment get() =
         supportFragmentManager.findFragmentByTag("star-field") as? FlutterFragment
     private var notificationRequestInFlight = false
@@ -139,7 +139,8 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
                 supportFragmentManager.beginTransaction()
                     .add(R.id.star_field_container, fragment, "star-field").commit()
             }
-            savedInstanceState?.getString("star.setting")?.let(::showStarSetting)
+            // A confirmation is valid only for the binding visible when the dialog opened.
+            savedInstanceState?.getString("star.setting")?.takeUnless { it == "doorConfirm" }?.let(::showStarSetting)
             lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
                     launch { viewModel.uiState.collect { starBridge?.updateSnapshot() } }
@@ -289,6 +290,7 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
     @Deprecated("Forward Android permissions to Flutter")
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        starBridge?.locationPermissionResult(requestCode)
         starFragment?.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
@@ -304,58 +306,11 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
 
     internal fun takeStarRecovery(): Boolean = starRecovery.also { starRecovery = false }
 
-    internal fun starSnapshot(): Map<String, Any?> {
-        val state = viewModel.uiState.value
-        val summary = state.summary
-        val door = dormDoorViewModel.state.value
-        val session = WaterControlState.state.value
-        val account = AccountStore.getCurrent(this)
-        return mapOf(
-            "accountTitle" to summary.accountTitle, "accountSubtitle" to summary.accountSubtitle,
-            "hasAccount" to summary.hasAccount,
-            "hasAppToken" to LoginStatusStore.canUseWater(account),
-            "waterLoginExpired" to (account != null && account.hasAppToken() &&
-                LoginStatusStore.status(account, true) == TokenValidity.EXPIRED),
-            "accounts" to state.accounts.map { mapOf(
-                "id" to it.phone, "title" to it.title, "subtitle" to it.subtitle,
-                "detail" to it.tokenSummary, "selected" to it.isCurrent
-            ) },
-            "devices" to summary.devices.map { mapOf(
-                "id" to it.id, "name" to it.name, "note" to it.note,
-                "selected" to it.isControlCenterDevice
-            ) },
-            "deviceSyncing" to state.deviceSyncing, "refreshing" to state.homeRefreshing,
-            "session" to session?.let { mapOf(
-                "starting" to it.starting, "startedAt" to it.startedAtMillis,
-                "device" to (summary.devices.firstOrNull { device -> device.id == it.deviceId }?.name ?: "正在使用的设备")
-            ) },
-            "stopping" to (state.stoppingDeviceId != null), "stopMessage" to state.deviceStopMessage,
-            "todayWater" to summary.usage.todayWaterText.takeIf { summary.usage.showWaterEstimate },
-            "walletBalance" to state.walletBalance, "walletMessage" to state.walletMessage,
-            "bills" to recentBills.takeIf { account?.phone == recentBillOwner }.orEmpty(),
-            "billsMessage" to recentBillsMessage.takeIf { account?.phone == recentBillOwner },
-            "pendingRecharge" to (PendingRechargeOrders.read(this, account?.phone.orEmpty()) != null),
-            "points" to state.points,
-            "tasks" to mapOf("running" to state.tasks.running, "canRun" to state.tasks.canRun,
-                "summary" to state.tasks.summary, "logs" to state.tasks.logs.takeLast(12)),
-            "door" to mapOf(
-                "bound" to door.hasBinding, "label" to door.label, "battery" to door.batteryText,
-                "needsPermission" to door.needsPermission, "needsBluetooth" to door.needsBluetooth,
-                "action" to door.action.name, "message" to door.message,
-                "receipts" to door.stats.attempts.asReversed().map {
-                    mapOf("status" to when {
-                        it.opened -> "已确认"
-                        it.failure == DoorFailure.UNCONFIRMED -> "未确认"
-                        else -> "失败"
-                    }, "elapsedMillis" to it.elapsedMillis)
-                }
-            )
-        )
-    }
-
-    private fun showStarSetting(setting: String) {
+    internal fun showStarSetting(setting: String) {
         val owner = if (setting == "doorConfirm") WplugOfficial.DOOR else WplugOfficial.WATER
         if (starSetting != null || !WplugOfficial.enabled(this, owner)) return
+        val binding = if (setting == "doorConfirm") dormDoorViewModel.displayedBinding else null
+        if (setting == "doorConfirm" && binding == null) return
         val content = findViewById<FrameLayout>(android.R.id.content)
         val overlay = ComposeView(this).apply { id = R.id.star_settings_dialog }
         starSetting = setting
@@ -375,7 +330,10 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
                         confirmButton = {
                             Button(onClick = {
                                 close()
-                                if (WplugOfficial.enabled(this, WplugOfficial.DOOR)) dormDoorViewModel.requestUnlock()
+                                if (WplugOfficial.enabled(this, WplugOfficial.DOOR) &&
+                                    !dormDoorViewModel.requestConfirmedUnlock(checkNotNull(binding))) {
+                                    toast("门锁绑定已变更，请重新确认")
+                                }
                             }) { Text("确认开门") }
                         },
                         shape = WaterShapeTokens.prominent
@@ -398,51 +356,26 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
         }
     }
 
-    private fun openWaterLogin() {
+    internal fun openWaterLogin() {
         val account = AccountStore.getCurrent(this)
         login.launch(if (account != null && LoginStatusStore.status(account, true) == TokenValidity.EXPIRED)
             LoginActivity.reloginIntent(this, account.phone, true)
             else Intent(this, LoginActivity::class.java))
     }
 
-    internal fun starAction(action: String?, id: String?) {
-        when (action) {
-            "refresh" -> refreshHome()
-            "login" -> openWaterLogin()
-            "accounts" -> startActivity(Intent(this, AccountsActivity::class.java))
-            "selectAccount" -> switchAccount(requireNotNull(id))
-            "addDevice" -> openAddDevice()
-            "deviceDetail" -> startActivity(DeviceDetailActivity.intent(this, requireNotNull(id)))
-            "selectDevice" -> selectControlCenterDevice(requireNotNull(id))
-            "startWater" -> {
-                val device = viewModel.uiState.value.summary.devices.firstOrNull { it.isControlCenterDevice }
-                if (LoginStatusStore.canUseWater(AccountStore.getCurrent(this))) {
-                    runWithNotificationPermission { startDevice(device?.id.orEmpty()) }
-                } else openWaterLogin()
-            }
-            "stopWater" -> WaterControlState.state.value?.let { viewModel.stopDevice(it.deviceId) }
-            "wallet" -> if (LoginStatusStore.canUseWater(AccountStore.getCurrent(this))) {
-                startActivity(Intent(this, WalletActivity::class.java))
-            } else openWaterLogin()
-            "records" -> startActivity(Intent(this, ScoreActivity::class.java))
-            "waterEstimate", "autoTasks" -> showStarSetting(action)
-            "tasks" -> {
-                if (TaskRiskConsent.isConfirmed(this)) runWithNotificationPermission(::runTasksInHome)
-                else showStarSetting("taskRisk")
-            }
-            "doorBinding" -> startActivity(com.water.widget.campus.OfficialLoginActivity.intent(this))
-            "doorPermission" -> requestDoorPermissions()
-            "doorBluetooth" -> requestEnableBluetooth()
-            "doorOpen" -> {
-                if (missingDoorPermissions().isNotEmpty()) requestDoorPermissions()
-                else showStarSetting("doorConfirm")
-            }
-            else -> error("当前版本没有此入口")
-        }
+    // Emergency stop must remain reachable during removal or a failed package update.
+    internal fun emergencyWater(): Map<String, Any?> = mapOf(
+        "session" to WaterControlState.state.value?.let { mapOf(
+            "starting" to it.starting, "startedAt" to it.startedAtMillis, "device" to "正在使用的设备"
+        ) }, "stopping" to (viewModel.uiState.value.stoppingDeviceId != null),
+    )
+
+    internal fun stopActiveWater() {
+        WaterControlState.state.value?.let { viewModel.stopDevice(it.deviceId) }
     }
 
     /** 页面只发送启动请求，真正的任务生命周期由 TaskForegroundService 持有。 */
-    private fun runTasksInHome(): Boolean =
+    internal fun runTasksInHome(): Boolean =
         when (TaskForegroundService.start(this)) {
             TaskForegroundService.StartResult.STARTED -> true
             TaskForegroundService.StartResult.ALREADY_RUNNING -> {
@@ -467,7 +400,7 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
     /**
      * 先启动用户请求，再申请通知权限；即使权限弹窗期间页面重建，任务也不会丢失。
      */
-    private fun runWithNotificationPermission(action: () -> Boolean) {
+    internal fun runWithNotificationPermission(action: () -> Boolean) {
         if (!action()) return
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -480,12 +413,12 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
         }
     }
 
-    private fun missingDoorPermissions(): List<String> =
+    internal fun missingDoorPermissions(): List<String> =
         listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
             .filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
 
     /** 首次进入门禁操作页发起申请，后续由用户按需重试。 */
-    private fun requestDoorPermissions(automatic: Boolean = false) {
+    internal fun requestDoorPermissions(automatic: Boolean = false) {
         if (bleRequestInFlight) return
         val missing = missingDoorPermissions()
         if (missing.isEmpty()) return
@@ -518,7 +451,7 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
      * 应用无法自己打开蓝牙（Android 13 起必须由用户确认），所以只发系统请求。
      * 未授予 `BLUETOOTH_CONNECT` 时先要权限，否则这次请求会被系统直接丢弃。
      */
-    private fun requestEnableBluetooth() {
+    internal fun requestEnableBluetooth() {
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) !=
@@ -551,12 +484,15 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
         }
     }
 
-    private fun switchAccount(phone: String) {
+    internal fun switchAccount(phone: String) {
         val account = viewModel.selectAccount(phone)
         if (account == null) {
             toast("账号不存在")
             return
         }
+        invalidateDeviceSync()
+        refreshGeneration++
+        viewModel.setHomeRefreshing(false)
         recentBills = emptyList()
         recentBillsMessage = null
         toast("已切换到 $account")
@@ -565,11 +501,12 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
         updateWidgets()
     }
 
-    private fun refreshHome() {
+    internal fun refreshHome() {
+        val generation = ++refreshGeneration
         var pendingRequests = 2
         val onRequestComplete = {
             pendingRequests--
-            if (pendingRequests == 0) viewModel.setHomeRefreshing(false)
+            if (generation == refreshGeneration && pendingRequests == 0) viewModel.setHomeRefreshing(false)
         }
 
         viewModel.setHomeRefreshing(true)
@@ -656,6 +593,7 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
         val token = account?.appToken?.takeIf(String::isNotBlank)
         val accountKey = account?.phone?.takeIf(String::isNotBlank) ?: account?.uid
         if (token == null || accountKey.isNullOrBlank()) {
+            recentBillOwner = null
             recentBills = emptyList()
             recentBillsMessage = null
             viewModel.setHistorySyncNote("仅统计已获取的记录")
@@ -665,6 +603,10 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
             val current = AccountStore.getCurrent(this)
             return !destroyed && generation == historyGeneration && current != null &&
                 current.phone == account.phone && current.appToken == token
+        }
+        if (recentBillOwner != account.phone) {
+            recentBills = emptyList()
+            recentBillsMessage = null
         }
         recentBillOwner = account.phone
         fun failed() {
@@ -725,7 +667,7 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
         }
     }
 
-    private fun openAddDevice() {
+    internal fun openAddDevice() {
         addDevice.launch(Intent(this, DeviceAddActivity::class.java))
     }
 
@@ -770,7 +712,7 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
         toast(if (next) "已置顶" else "已取消置顶")
     }
 
-    private fun selectControlCenterDevice(deviceId: String) {
+    internal fun selectControlCenterDevice(deviceId: String) {
         val account = AccountStore.getCurrent(this)
         if (account == null || deviceId.isBlank()) return
         if (account.selectedDeviceId() == deviceId) {
@@ -812,8 +754,9 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
                 if (destroyed) return@runOnUiThread
                 try {
                     val current = AccountStore.getCurrent(this)
+                    if (current == null || current.phone != account.phone ||
+                        (if (useApp) current.appToken else current.token) != token) return@runOnUiThread
                     if (generation == deviceSyncGeneration && useApp &&
-                        current != null && current.phone == account.phone && current.appToken == token &&
                         TokenValidity.from(json) == TokenValidity.EXPIRED
                     ) LoginStatusStore.record(current, true, TokenValidity.EXPIRED)
                     applyDeviceSyncResult(generation, account.phone, json, err, showFeedback)
@@ -874,7 +817,7 @@ class ConfigActivity : FragmentActivity(), FlutterEngineConfigurator {
         updateWidgets()
     }
 
-    private fun startDevice(deviceId: String): Boolean {
+    internal fun startDevice(deviceId: String): Boolean {
         if (viewModel.uiState.value.stoppingDeviceId != null) {
             toast("停止请求正在处理，请稍后再启动")
             return false

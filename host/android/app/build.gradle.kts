@@ -31,6 +31,10 @@ val miniSignSalt = secretsProps.getProperty("MINI_SIGN_SALT", "")
 val apiCid = secretsProps.getProperty("API_CID", "")
 
 val clientFixPreview = providers.gradleProperty("clientFixPreview").orNull == "true"
+// Compile the publisher artifacts in a separate invocation. The APK must never link these classes.
+val publisherBuild = providers.gradleProperty("compileOfficialPlugins").orNull == "true"
+val pluginSources = listOf("huilife","dorm-door","weilai-campus","xiqueer","daomeng-space")
+    .map { rootProject.file("../../plugins/$it/official/src") }
 val officialPluginFingerprint = providers.environmentVariable("WPLUG_OFFICIAL_FINGERPRINT").orElse("").get()
 require(officialPluginFingerprint.isEmpty() || Regex("[0-9a-f]{64}").matches(officialPluginFingerprint)) {
     "WPLUG_OFFICIAL_FINGERPRINT must be a lowercase SHA-256 fingerprint"
@@ -50,11 +54,11 @@ android {
         // 正式包名保持固定；仅显式构建的本地预览使用独立包名。
         minSdk = 33
         targetSdk = 35
-        versionCode = if (clientFixPreview) 46 else 33
+        versionCode = if (clientFixPreview) 74 else 33
         manifestPlaceholders["appLabel"] = if (clientFixPreview) "星域测试版" else "@string/app_name"
         buildConfigField("boolean", "ARCHIVE_UI", clientFixPreview.toString())
         buildConfigField("String", "WPLUG_OFFICIAL_FINGERPRINT", "\"$officialPluginFingerprint\"")
-        versionName = "5.7.0"
+        versionName = if (clientFixPreview) "5.7.0-v34.4.27" else "5.7.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -64,6 +68,11 @@ android {
         buildConfigField("String", "APP_SIGN_SALT", "\"${appSignSalt}\"")
         buildConfigField("String", "MINI_SIGN_SALT", "\"${miniSignSalt}\"")
         buildConfigField("String", "API_CID", "\"${apiCid}\"")
+        for (key in listOf("XQ_ENVELOPE_KEY", "XQ_RESPONSE_KEY", "XQ_RESPONSE_IV", "XQ_ENCRYPTED_SECRET", "DM_AES_KEY", "DM_AES_IV", "DM_DES_KEY", "DM_DATA_KEY")) {
+            val value = providers.environmentVariable(key).orElse("").get()
+            require(value.none { it == '\n' || it == '\r' }) { "$key must be a single line" }
+            buildConfigField("String", key, "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
+        }
 
 
 
@@ -85,13 +94,17 @@ android {
     sourceSets {
         getByName("main") {
             manifest.srcFile("../src/main/AndroidManifest.xml")
+            assets.srcDir("../src/main/assets")
+            assets.srcDir("build/official-assets")
             java.directories += "../src/main/java"
             kotlin.directories += "../src/main/kotlin"
+            if (publisherBuild) kotlin.directories.addAll(pluginSources.map { it.absolutePath })
             res.directories += "../src/main/res"
             aidl.srcDir("../../plugin-api/src/main/aidl")
         }
         getByName("test") {
             kotlin.directories += "../src/test/kotlin"
+            if (!publisherBuild) kotlin.directories.addAll(pluginSources.map { it.absolutePath })
         }
     }
 
@@ -162,10 +175,25 @@ kotlin {
     }
 }
 
+tasks.configureEach {
+    if (!publisherBuild && clientFixPreview && name in setOf("mergeReleaseAssets", "mergeDebugAssets")) {
+        val path = layout.buildDirectory.dir("official-assets/builtin-wplug")
+        doFirst {
+            for (id in listOf("water","door","xiqueer","weilai","daomeng")) {
+                check(path.get().file("$id.wplug").asFile.isFile) { "Missing signed package for $id" }
+            }
+        }
+    }
+    if (publisherBuild && name in setOf("packageRelease", "packageDebug", "bundleRelease", "bundleDebug")) {
+        doFirst { error("Publisher compilation must not package backend classes in the host") }
+    }
+}
+
 dependencies {
     implementation(project(":flutter"))
     implementation("org.bouncycastle:bcprov-jdk18on:1.84")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.google.code.gson:gson:2.13.2")
     implementation("androidx.webkit:webkit:1.15.0")
     implementation("androidx.fragment:fragment:1.7.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")

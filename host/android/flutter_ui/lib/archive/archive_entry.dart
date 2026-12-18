@@ -10,6 +10,7 @@ class ShelfEntry {
     this.features = const [],
     this.enabled = true,
     this.versionName,
+    this.bundleHash,
     this.category,
     this.declaredProtocol,
     this.hasLogin = false,
@@ -29,6 +30,8 @@ class ShelfEntry {
   final List<ArchiveFeature> features;
   final bool enabled;
   final String? versionName;
+  final String? bundleHash;
+  bool get installed => status != '待安装';
   final String? category;
   final int? declaredProtocol;
   final bool hasLogin;
@@ -47,6 +50,7 @@ class ShelfEntry {
     code: data['code'] as String,
     enabled: data['enabled'] as bool? ?? true,
     versionName: data['versionName'] as String?,
+    bundleHash: data['bundleHash'] as String?,
     category: data['category'] as String?,
     declaredProtocol: data['declaredProtocol'] as int?,
     hasLogin: data['hasLogin'] == true,

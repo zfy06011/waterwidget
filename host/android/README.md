@@ -1,6 +1,6 @@
 # WaterWidget
 
-WaterWidget 是一个面向慧生活798用户的第三方 Android 设备控制客户端，提供多账户管理、饮水设备启动、钱包充值、用水消费统计、桌面小部件、快捷设置磁贴与设备添加功能。
+WaterWidget 是星域的 Android 宿主，负责加载五个签名插件，并提供设备、权限、账号、系统窗口与后台服务。下文的设备和积分说明主要适用于慧生活与一休门锁。其余业务入口见[插件源码目录](../../plugins/README.md)。
 
 > 非官方项目，与慧生活798服务提供方无关。请仅使用你本人有权访问的账户和设备，并遵守相关服务规则。
 
@@ -71,21 +71,19 @@ Android Studio 中可在 SDK Manager 安装 Android 17 / Cinnamon Bun 平台、B
 
 ### 宿舍门禁
 
-导入并启用宿舍门禁的签名插件后，从星域的插件详情进入绑定页面。界面由 `OfficialLoginActivity` 承接，采用校园手机号短信登录和已有授权的本地门锁绑定。操作回执区分「已确认」「未确认」「失败」。
+在「我的 → 管理」启用一休门锁后，从星域的插件详情进入绑定页面。界面由 `OfficialLoginActivity` 承接，采用校园手机号短信登录和已有授权的本地门锁绑定。操作回执区分「已确认」「未确认」「失败」。
 
 ### 独立星域测试版
 
-测试版包名为 `com.water.widget.clientfix`，当前版本码为 46。第五期交付使用 Debug 构建，其 APK 已核对与 v45 测试包的签名一致，真机覆盖待验。在 `host/android/` 构建这一变体。
+星域 v74 使用 `com.water.widget.clientfix`，发布版本名为 `5.7.0-v34.4.27-archive`。Gradle 参数 `-PclientFixPreview=true` 选择这个变体。APK 采用和 v73 相同的签名。不要卸载旧版再安装。
 
-```powershell
-.\gradlew.bat '-PclientFixPreview=true' '-PwaterwidgetServiceConfigFile=secrets.properties.example' :app:assembleDebug
-```
+从干净的工作树开始时，先按[官方插件打包步骤](../docs/OFFICIAL_PLUGINS.md#构建)生成五个签名包。预览构建从 `app/build/official-assets/builtin-wplug/` 读取它们。发布者编译和宿主编译使用不同的源码集合。宿主的 `src/main` 包含共享接口，业务入口位于各插件的 `official/src/Entry.kt`。
 
-仓库根目录的 `pwsh -File ./host/build.ps1 -ArchiveUi` 构建不可调试的 Release 变体。覆盖已有安装需使用该安装对应的 APK 签名。官方插件验签用 `WPLUG_OFFICIAL_FINGERPRINT` 配置插件发布者公钥指纹，插件私钥留在 `host/signing/` 或签名环境。[交付和验收](../docs/STAR_FIELD.md) · [Flutter 模块](flutter_ui/README.md)
+APK 签名和插件发布者签名各自核对。宿主需要与固定发布者匹配的 `WPLUG_OFFICIAL_FINGERPRINT`。喜鹊儿所需的四项 `XQ_*` 配置从本机构建环境提供，配置值请勿写入仓库。[交付和验收](../docs/STAR_FIELD.md) · [Flutter 模块](flutter_ui/README.md)
 
 ### 构建命令
 
-在 `host/android/` 下执行。Linux CI 使用同目录的 `./gradlew`。
+以下为普通版命令，在 `host/android/` 下执行。Linux CI 使用同目录的 `./gradlew`。制作 v74 测试包请使用上节的官方插件构建流程。
 
 ```powershell
 # JVM 单测、Debug APK 和仪器测试 APK

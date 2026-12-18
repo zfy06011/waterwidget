@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_ui/catalog_controller.dart';
-import 'package:flutter_ui/star_field.dart';
+import 'fixtures/legacy/star_field.dart';
 
 const _plugin = {
   'id': 'campus.demo',
